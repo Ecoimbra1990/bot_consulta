@@ -6,6 +6,8 @@ import {
   normalizePf,
   normalizePhoneOperator,
   normalizeVehicle,
+  normalizeVehicleOnline,
+  vehicleChassis,
   vehicleRenavam,
 } from '../supabase/functions/_shared/normalize.ts';
 
@@ -146,6 +148,31 @@ describe('normalizadores da APIBrasil', () => {
   it('extrai o Renavam completo mesmo quando formatado', () => {
     expect(vehicleRenavam({ renavam: '123.456.789-01' })).toBe('12345678901');
     expect(vehicleRenavam({ nu_renavam: '00012345678' })).toBe('00012345678');
+  });
+
+  it('não usa valores mascarados como se fossem o número completo', () => {
+    expect(vehicleRenavam({ renavam: '123.456.***-01' })).toBe('');
+    expect(vehicleChassis({ chassi: '9BD*********01234' })).toBeNull();
+    expect(vehicleChassis({ chassis: '9BD12345678901234' })).toBe('9BD12345678901234');
+  });
+
+  it('marca campos mascarados ao normalizar resposta da Verifica Online', () => {
+    const result = normalizeVehicleOnline(
+      'verifica-online',
+      {
+        data: {
+          vehicle: { plate: 'ABC1D23', renavam: '123.456.789-01', chassis: '9BD12345678901234', city: 'SAO PAULO', state: 'SP' },
+          fipe_candidates: [{ renavam: '***.456.789-01', chassis: '9BD*********01234' }],
+        },
+      },
+      'placa',
+      'ABC1D23',
+    );
+    expect(result.renavam).toBe('12345678901');
+    expect(result.chassi).toBe('9BD12345678901234');
+    expect(result.renavam_mascarado).toBe(true);
+    expect(result.chassi_mascarado).toBe(true);
+    expect(result.endereco_registro).toBe('SAO PAULO, SP');
   });
 
   it('normaliza alertas de roubo e furto da placa', () => {

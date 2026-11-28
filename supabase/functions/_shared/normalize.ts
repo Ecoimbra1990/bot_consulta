@@ -94,36 +94,58 @@ function addressOf(...values: unknown[]): string | null {
   return parts.length > 0 ? parts.join(', ') : null;
 }
 
-export function vehicleRenavam(value: unknown): string {
+const RENAVAM_KEYS = ['renavam', 'nu_renavam', 'numero_renavam', 'codigo_renavam', 'renavam_numero', 'renavamNumero'];
+const CHASSIS_KEYS = ['chassi', 'chassis', 'nu_chassi', 'numero_chassi', 'numeroChassi', 'chassi_numero', 'chassisNumber', 'vin'];
+
+function fieldOf(value: unknown, keys: string[]): unknown {
   const block = asObject(value);
-  const raw = firstDefined(
-    block.renavam,
-    block.nu_renavam,
-    block.numero_renavam,
-    block.codigo_renavam,
-    block.renavam_numero,
-    block.renavamNumero,
-  );
-  return raw ? String(scalar(raw) ?? '').replace(/\D/g, '') : '';
+  for (const key of keys) {
+    const candidate = block[key];
+    if (candidate !== null && candidate !== undefined && candidate !== '') {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function isMasked(value: unknown): boolean {
+  return typeof value === 'string' && value.includes('*');
+}
+
+export function vehicleRenavam(value: unknown): string {
+  const raw = fieldOf(value, RENAVAM_KEYS);
+  if (!raw || isMasked(raw)) {
+    return '';
+  }
+  return String(scalar(raw) ?? '').replace(/\D/g, '');
 }
 
 export function vehicleChassis(value: unknown): string | null {
-  const block = asObject(value);
-  const raw = firstDefined(
-    block.chassi,
-    block.chassis,
-    block.nu_chassi,
-    block.numero_chassi,
-    block.numeroChassi,
-    block.chassi_numero,
-    block.chassisNumber,
-    block.vin,
-  );
-  if (!raw) {
+  const raw = fieldOf(value, CHASSIS_KEYS);
+  if (!raw || isMasked(raw)) {
     return null;
   }
   const text = String(scalar(raw) ?? '').trim();
   return text || null;
+}
+
+function vehicleFieldMasked(value: unknown, keys: string[]): boolean {
+  return isMasked(fieldOf(value, keys));
+}
+
+function vehicleBlocks(data: Row, vehicle: Row, extra: Row[] = []): Row[] {
+  const registration = asObject(firstDefined(data.registration, vehicle.registration));
+  return [
+    vehicle,
+    ...extra,
+    ...asArray(data.fipe_candidates).map((item) => asObject(item)),
+    registration,
+    asObject(data.vehicle),
+    asObject(data.veiculo),
+    asObject(asArray(data.results)[0]),
+    ...asArray(firstDefined(data.veiculos, data.vehicles)).map((item) => asObject(item)),
+    data,
+  ];
 }
 
 function ownerNameFrom(...blocks: unknown[]): unknown {
@@ -275,9 +297,12 @@ export function normalizeVehicle(provider: string, raw: Row, keyType: string, ke
       brandModel = [brand, model].filter(Boolean).map((part) => String(part)).join('/');
     }
   }
-  const candidates = [vehicle, ...asArray(data.fipe_candidates).map((item) => asObject(item)), alertVehicle, data];
-  const renavam = firstDefined(...candidates.map((item) => vehicleRenavam(item) || null));
-  const chassis = firstDefined(...candidates.map((item) => vehicleChassis(item)));
+  const blocks = vehicleBlocks(data, vehicle, [alertVehicle, asObject(data.dados)]);
+  const renavamMasked = blocks.some((item) => vehicleFieldMasked(item, RENAVAM_KEYS));
+  const chassisMasked = blocks.some((item) => vehicleFieldMasked(item, CHASSIS_KEYS));
+  const renavam = firstDefined(...blocks.map((item) => vehicleRenavam(item) || null));
+  const chassis = firstDefined(...blocks.map((item) => vehicleChassis(item)));
+  const registration = asObject(firstDefined(data.registration, vehicle.registration));
   const ownerDocument = firstDefined(
     owner.documento,
     owner.document,
@@ -287,8 +312,8 @@ export function normalizeVehicle(provider: string, raw: Row, keyType: string, ke
     data.owner_document,
   );
   const enderecoRegistro = firstDefined(
-    addressOf(vehicle.endereco, vehicle.endereco_registro, data.registration_address, data.endereco),
-    addressOf(data.registration),
+    addressOf(vehicle.endereco, vehicle.endereco_registro, vehicle.address, data.registration_address, data.endereco, data.address),
+    addressOf(registration),
     addressOf(vehicle, alertBlock.municipioEmplacamento, alertBlock.municipio_emplacamento),
   );
   return {
@@ -297,7 +322,9 @@ export function normalizeVehicle(provider: string, raw: Row, keyType: string, ke
     consulta: { tipo: keyType, valor: keyValue },
     placa: firstDefined(vehicle.placa, alertVehicle.placa, data.placa),
     renavam: renavam ?? null,
+    renavam_mascarado: renavamMasked,
     chassi: chassis ?? null,
+    chassi_mascarado: chassisMasked,
     marca_modelo: brandModel,
     ano_fabricacao: firstDefined(vehicle.ano_fabricacao, vehicle.anoFabricacao, data.anoFabricacao),
     ano_modelo: firstDefined(vehicle.ano_modelo, vehicle.anoModelo, data.anoModelo),
@@ -476,12 +503,15 @@ export function normalizeVehicleOnline(provider: string, raw: Row, keyType: stri
   const brand = firstDefined(vehicle.brand, candidate.brand);
   const model = firstDefined(vehicle.model, candidate.model);
   const brandModel = firstDefined(vehicle.brand_model, brand && model ? `${brand}/${model}` : firstDefined(brand, model));
-  const candidates = [vehicle, candidate, ...asArray(data.fipe_candidates).map((item) => asObject(item)), data];
-  const renavam = firstDefined(...candidates.map((item) => vehicleRenavam(item) || null));
-  const chassis = firstDefined(...candidates.map((item) => vehicleChassis(item)));
+  const blocks = vehicleBlocks(data, vehicle, [candidate]);
+  const renavamMasked = blocks.some((item) => vehicleFieldMasked(item, RENAVAM_KEYS));
+  const chassisMasked = blocks.some((item) => vehicleFieldMasked(item, CHASSIS_KEYS));
+  const renavam = firstDefined(...blocks.map((item) => vehicleRenavam(item) || null));
+  const chassis = firstDefined(...blocks.map((item) => vehicleChassis(item)));
+  const registration = asObject(firstDefined(data.registration, vehicle.registration));
   const enderecoRegistro = firstDefined(
     addressOf(vehicle.endereco, vehicle.address, data.address, data.registration_address),
-    addressOf(data.registration),
+    addressOf(registration),
     addressOf(vehicle, candidate),
   );
   return {
@@ -490,7 +520,9 @@ export function normalizeVehicleOnline(provider: string, raw: Row, keyType: stri
     consulta: { tipo: keyType, valor: keyValue },
     placa: firstDefined(vehicle.plate, candidate.plate, keyValue),
     renavam: renavam ?? null,
+    renavam_mascarado: renavamMasked,
     chassi: chassis ?? null,
+    chassi_mascarado: chassisMasked,
     marca_modelo: brandModel,
     ano_fabricacao: firstDefined(vehicle.manufacture_year, candidate.manufacture_year),
     ano_modelo: firstDefined(vehicle.model_year, candidate.model_year),

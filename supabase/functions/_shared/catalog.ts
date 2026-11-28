@@ -85,11 +85,12 @@ const BASIC_PLATE_SERVICES = [
 ];
 
 const FULL_PLATE_SERVICES = [
-  'placa-completa',
-  'roubo-furto-v2',
   'veicular-360',
+  'placa-completa',
+  'base-estadual',
   'alertas-e-historico-veiculo',
   'consulta-roubo-e-furto',
+  'roubo-furto-v2',
 ];
 
 const BENEFIT_RULES: BenefitRule[] = [

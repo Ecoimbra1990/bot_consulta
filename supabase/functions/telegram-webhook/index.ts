@@ -198,6 +198,7 @@ async function detectInput(text: string): Promise<Detection | null> {
 }
 
 function humanize(key: string): string {
+  const normalized = key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/^_+/, '').toLowerCase();
   const labels: Record<string, string> = {
     cpf: 'CPF',
     cnpj: 'CNPJ',
@@ -296,12 +297,198 @@ function humanize(key: string): string {
     complement: 'Complemento',
     district: 'Bairro',
     postal_code: 'CEP',
+    plate: 'Placa',
+    alternative_plate: 'Placa alternativa',
+    chassis: 'Chassi',
+    brand: 'Marca',
+    model: 'Modelo',
+    brand_model: 'Marca/modelo',
+    submodel: 'Submodelo',
+    version: 'Versão',
+    manufacture_year: 'Ano de fabricação',
+    model_year: 'Ano/modelo',
+    color: 'Cor',
+    owner: 'Proprietário',
+    owner_name: 'Nome do proprietário',
+    owner_document: 'Documento do proprietário',
+    owner_document_type: 'Tipo de documento do proprietário',
+    document_type: 'Tipo de documento',
+    renainf: 'Multa Renainf',
+    renajud: 'Renajud',
+    issuance_pending: 'Emissão pendente',
+    sale_communication: 'Comunicação de venda',
+    alarm: 'Alarme',
+    siniav: 'Siniav',
+    fipe_candidates: 'Candidatos FIPE',
+    fipe_code: 'Código FIPE',
+    reference_month: 'Mês de referência',
+    score: 'Pontuação',
+    value_cents: 'Valor',
+    average_price_cents: 'Preço médio',
+    fuel: 'Combustível',
+    engine_number: 'Número do motor',
+    gearbox_number: 'Número do câmbio',
+    body_type: 'Carroceria',
+    kind: 'Espécie',
+    type: 'Tipo',
+    origin: 'Procedência',
+    nationality: 'Nacionalidade',
+    displacement_cc: 'Cilindrada',
+    axle_count: 'Eixos',
+    passenger_capacity: 'Capacidade de passageiros',
+    total_gross_weight: 'Peso bruto total',
+    max_traction_capacity: 'Capacidade máxima de tração',
+    segment: 'Segmento',
+    subsegment: 'Subsegmento',
+    category: 'Categoria',
+    power: 'Potência',
+    exercise_year: 'Ano de exercício',
+    crlv_issued_at: 'Emissão do CRLV',
+    crv_issued_at: 'Emissão do CRV',
+    chassis_remarked: 'Chassi remarcado',
+    chassis_remark_description: 'Descrição de remarcação',
+    invoiced: 'Faturado',
+    importation: 'Importação',
+    renavam_mascarado: 'Renavam mascarado',
+    chassi_mascarado: 'Chassi mascarado',
+    logradouro: 'Logradouro',
+    bairro: 'Bairro',
+    municipio: 'Município',
+    uf: 'UF',
+    cep: 'CEP',
+    cidade: 'Cidade',
+    estado: 'Estado',
+    complemento: 'Complemento',
+    numero: 'Número',
+    area_code: 'DDD',
+    e164: 'Telefone',
+    sex: 'Sexo',
+    genero: 'Gênero',
+    orgao_emissor: 'Órgão emissor',
+    data_emissao: 'Data de emissão',
+    issuer: 'Órgão emissor',
+    issue_date: 'Data de emissão',
+    document_number: 'Número do documento',
+    naturalidade: 'Naturalidade',
+    estado_civil: 'Estado civil',
+    profissao: 'Profissão',
+    renda: 'Renda',
+    titulo_eleitor: 'Título de eleitor',
+    certificado_militar: 'Certificado militar',
+    observacoes: 'Observações',
+    data_abertura: 'Data de abertura',
+    opening_date: 'Data de abertura',
+    natureza_juridica: 'Natureza jurídica',
+    legal_nature: 'Natureza jurídica',
+    porte: 'Porte',
+    company_size: 'Porte',
+    capital_social: 'Capital social',
+    share_capital: 'Capital social',
+    motivo_situacao: 'Motivo da situação',
+    status_reason: 'Motivo da situação',
+    data_situacao: 'Data da situação',
+    status_date: 'Data da situação',
+    codigo: 'Código',
+    code: 'Código',
+    descricao: 'Descrição',
+    description: 'Descrição',
+    cnae: 'CNAE',
+    inscricao: 'Inscrição',
+    numero_inscricao: 'Número de inscrição',
+    registration_number: 'Número de inscrição',
+    participacao: 'Participação',
+    participation_percent: 'Participação (%)',
+    member_type: 'Tipo de participação',
+    tax_option: 'Opção tributária',
+    optante: 'Optante',
+    simples: 'Simples',
+    ano: 'Ano',
+    periodo: 'Período',
+    prestadora: 'Operadora',
+    mensagem: 'Mensagem',
+    id: 'Identificador',
+    raw: 'Dados brutos',
   };
-  return labels[key] ?? key.replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+  return labels[normalized] ?? normalized.replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
 function asRow(value: unknown): Row {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : {};
+}
+
+function asList(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function vehicleNumber(value: unknown, masked: unknown): string {
+  if (value !== null && value !== undefined && value !== '') {
+    return String(value);
+  }
+  return masked === true ? 'mascarado pela API (use Consulta Completa)' : '-';
+}
+
+function firstValue(...values: unknown[]): unknown {
+  for (const value of values) {
+    if (value !== null && value !== undefined && value !== '') {
+      return value;
+    }
+  }
+  return null;
+}
+
+function addressLine(value: unknown): string {
+  if (typeof value === 'string') {
+    return value;
+  }
+  const row = asRow(value);
+  const city = asRow(firstValue(row.cidade, row.city, row.municipio));
+  const state = asRow(firstValue(row.uf, row.state, row.estado));
+  const street = firstValue(row.logradouro, row.street);
+  const streetType = firstValue(row.street_type, row.tipo_logradouro);
+  return [
+    street ? [streetType, street].filter(Boolean).map(String).join(' ') : null,
+    firstValue(row.numero, row.number),
+    firstValue(row.complemento, row.complement),
+    firstValue(row.bairro, row.district),
+    firstValue(city.descricao, city.name, city.nome, row.cidade, row.city, row.municipio),
+    firstValue(state.abbreviation, state.sigla, state.name, state.descricao, row.uf, row.state, row.estado),
+    firstValue(row.cep, row.postal_code),
+  ]
+    .filter((part) => part !== null && part !== undefined && part !== '')
+    .map(String)
+    .join(', ');
+}
+
+function formatFields(value: unknown, keys: string[]): string {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return displayValue(value);
+  }
+  const row = asRow(value);
+  return keys
+    .filter((key) => row[key] !== null && row[key] !== undefined && row[key] !== '')
+    .map((key) => `${humanize(key)}: ${displayValue(row[key])}`)
+    .join(' | ');
+}
+
+function pushFields(lines: string[], title: string, value: unknown, keys: string[]): void {
+  const source = Array.isArray(value) ? value : [value];
+  const items = source
+    .map((item) => formatFields(item, keys))
+    .filter((item) => item !== '' && item !== '-');
+  if (items.length === 0) {
+    return;
+  }
+  lines.push('', `── ${title} ──`, ...items.map((item) => `• ${item}`));
+}
+
+function pushValues(lines: string[], title: string, value: unknown, formatter: (item: unknown) => string = displayValue): void {
+  const items = asList(value)
+    .map(formatter)
+    .filter((item) => item !== '' && item !== '-');
+  if (items.length === 0) {
+    return;
+  }
+  lines.push('', `── ${title} ──`, ...items.map((item) => `• ${item}`));
 }
 
 function formatBool(value: unknown): string {
@@ -374,33 +561,30 @@ function formatPfDetails(row: Row): string {
     `Mãe: ${displayValue(row.nome_mae)}`,
     `Sexo: ${displayValue(row.sexo)}`,
   ];
-  const shown = new Set([
-    'cpf',
-    'nome',
-    'situacao_cadastral',
-    'nascimento',
-    'data_nascimento',
-    'nome_mae',
-    'sexo',
-    'telefones',
-    'emails',
-    'enderecos',
-    'participacao_em_empresas',
-    'parentes',
-    'pessoas_contato',
-    'moradores_mesmo_domicilio',
-    'vinculos_trabalho',
+  pushValues(lines, 'Telefones', row.telefones);
+  pushValues(lines, 'E-mails', row.emails);
+  pushValues(lines, 'Endereços', row.enderecos, addressLine);
+  pushFields(lines, 'Parentes', row.parentes, ['nome', 'vinculo', 'cpf', 'documento']);
+  pushFields(lines, 'Pessoas de contato', row.pessoas_contato, ['nome', 'vinculo', 'telefone', 'documento']);
+  pushFields(lines, 'Moradores do mesmo domicílio', row.moradores_mesmo_domicilio, ['nome', 'vinculo', 'documento']);
+  pushFields(lines, 'Vínculos de trabalho', row.vinculos_trabalho, ['nome', 'vinculo', 'empresa', 'cargo', 'documento']);
+  pushFields(lines, 'Participação em empresas', row.participacao_em_empresas, [
+    'nome', 'razao_social', 'cnpj', 'participacao', 'participacao_percent', 'cargo', 'situacao',
   ]);
-
-  pushSection(lines, 'Telefones', row.telefones);
-  pushSection(lines, 'E-mails', row.emails);
-  pushSection(lines, 'Endereços', row.enderecos);
-  pushSection(lines, 'Parentes', row.parentes);
-  pushSection(lines, 'Pessoas de contato', row.pessoas_contato);
-  pushSection(lines, 'Moradores do mesmo domicílio', row.moradores_mesmo_domicilio);
-  pushSection(lines, 'Vínculos de trabalho', row.vinculos_trabalho);
-  pushSection(lines, 'Participação em empresas', row.participacao_em_empresas);
-  pushSection(lines, 'Outros atributos', row.atributos, shown);
+  const attributes = asRow(row.atributos);
+  const federal = asRow(firstValue(attributes.dados_receita_federal, attributes.dadosReceitaFederal, attributes.conteudo));
+  const documents = asRow(attributes.documentos);
+  const details = formatFields(
+    { ...attributes, ...federal, ...documents },
+    [
+      'pai', 'situacao_data', 'registration_status_date', 'rg', 'orgao_emissor', 'issuer',
+      'data_emissao', 'issue_date', 'naturalidade', 'estado_civil', 'profissao', 'renda',
+      'titulo_eleitor', 'certificado_militar', 'observacoes',
+    ],
+  );
+  if (details !== '') {
+    lines.push('', '── Detalhes cadastrais ──', `• ${details}`);
+  }
   return lines.join('\n');
 }
 
@@ -414,14 +598,29 @@ function formatCompanyDetails(row: Row): string {
     `CNAE: ${displayValue(row.cnae)}`,
     `Endereço: ${displayValue(row.endereco)}`,
   ];
-  pushSection(lines, 'Outros dados', row.atributos, new Set([
-    'cnpj',
-    'razao_social',
-    'nome_fantasia',
-    'situacao_cadastral',
-    'cnae',
-    'endereco',
-  ]));
+  const attributes = asRow(row.atributos);
+  pushFields(lines, 'Sócios', firstValue(attributes.socios, attributes.partners), [
+    'nome', 'name', 'documento', 'document', 'cpf', 'cnpj', 'participacao', 'participation_percent', 'tipo', 'type',
+  ]);
+  pushFields(lines, 'Inscrições estaduais', firstValue(attributes.inscricoes, attributes.state_registrations), [
+    'inscricao', 'numero_inscricao', 'registration_number', 'uf', 'state', 'status', 'situacao',
+  ]);
+  pushFields(lines, 'Atividades secundárias', firstValue(attributes.atividades_secundarias, attributes.secondary_activities), [
+    'codigo', 'code', 'descricao', 'description', 'cnae',
+  ]);
+  pushFields(lines, 'Tributação', firstValue(attributes.tributacao, attributes.simplified_tax), [
+    'optante', 'simples', 'tax_option', 'status', 'data', 'descricao',
+  ]);
+  const details = formatFields(
+    { ...attributes, ...asRow(firstValue(attributes.documento, attributes.document)) },
+    [
+      'data_abertura', 'opening_date', 'natureza_juridica', 'legal_nature', 'porte', 'company_size',
+      'capital_social', 'share_capital', 'motivo_situacao', 'status_reason', 'data_situacao', 'status_date',
+    ],
+  );
+  if (details !== '') {
+    lines.push('', '── Detalhes cadastrais ──', `• ${details}`);
+  }
   return lines.join('\n');
 }
 
@@ -436,29 +635,25 @@ function formatPhoneDetails(row: Row): string {
     `Portabilidade: ${displayValue(row.portabilidade)}`,
     `Localização: ${displayValue(row.localizacao)}`,
   ];
-  pushSection(lines, 'Proprietários', row.proprietarios);
-  pushSection(lines, 'Histórico da operadora', asRow(row.atributos).historico);
-  pushSection(lines, 'Outros dados', row.atributos, new Set([
-    'ddd',
-    'telefone',
-    'titular',
-    'documento',
-    'operadora',
-    'portabilidade',
-    'localizacao',
-    'proprietarios',
-    'historico',
-  ]));
+  const owners = asList(row.proprietarios);
+  pushFields(lines, 'Proprietários', owners, ['nome', 'documento', 'cpf', 'ddd', 'telefone', 'localizacao']);
+  const addresses = owners.flatMap((owner) => asList(asRow(owner).enderecos));
+  pushValues(lines, 'Endereços dos proprietários', addresses, addressLine);
+  const attributes = asRow(row.atributos);
+  pushFields(lines, 'Histórico da operadora', firstValue(attributes.historico, attributes.historico_operadora), [
+    'prestadora', 'operadora', 'data', 'periodo', 'mensagem',
+  ]);
   return lines.join('\n');
 }
 
 function formatVehicleDetails(row: Row): string {
   const owner = asRow(row.proprietario);
+  const alertas = asRow(row.alertas);
   const lines = [
     'Dados do veículo',
     `Placa: ${displayValue(row.placa)}`,
-    `Renavam: ${displayValue(row.renavam)}`,
-    `Chassi: ${displayValue(row.chassi)}`,
+    `Renavam: ${vehicleNumber(row.renavam, row.renavam_mascarado)}`,
+    `Chassi: ${vehicleNumber(row.chassi, row.chassi_mascarado)}`,
     `Marca/modelo: ${displayValue(row.marca_modelo)}`,
     `Ano de fabricação: ${displayValue(row.ano_fabricacao)}`,
     `Ano/modelo: ${displayValue(row.ano_modelo)}`,
@@ -468,29 +663,44 @@ function formatVehicleDetails(row: Row): string {
     `Documento do proprietário: ${displayValue(owner.documento)}`,
     `Endereço de registro: ${displayValue(row.endereco_registro)}`,
   ];
-  pushSection(lines, 'Alertas', row.alertas, new Set(['historico']));
-  pushSection(lines, 'Histórico de alertas', asRow(row.alertas).historico);
-  pushSection(lines, 'Outros dados', row.atributos, new Set([
-    'placa',
-    'renavam',
-    'chassi',
-    'marca_modelo',
-    'ano_fabricacao',
-    'ano_modelo',
-    'cor',
-    'situacao',
-    'proprietario',
-    'nome_proprietario',
-    'endereco',
-    'endereco_registro',
-    'alertas',
-    'rouboFurto',
-    'historico',
-    'fipe',
-    'registration',
-    'indicadores',
-    'veiculos',
-  ]));
+  const alertLines = Object.entries(alertas)
+    .filter(([key, value]) => key !== 'historico' && value !== null && value !== undefined && value !== '')
+    .map(([key, value]) => `• ${humanize(key)}: ${displayValue(value)}`);
+  if (alertLines.length > 0) {
+    lines.push('', '── Alertas ──', ...alertLines);
+  }
+  const history = asList(alertas.historico);
+  if (history.length > 0) {
+    const historyLines = history.slice(0, 10).map((item) => {
+      const entry = asRow(item);
+      return Object.entries(entry)
+        .filter(([key, value]) => key !== 'chassi' && value !== null && value !== undefined && value !== '')
+        .map(([key, value]) => `${humanize(key)}: ${displayValue(value)}`)
+        .join(' | ');
+    }).filter((item) => item !== '');
+    if (historyLines.length > 0) {
+      lines.push('', '── Histórico de alertas ──', ...historyLines.map((item) => `• ${item}`));
+    }
+    if (history.length > 10) {
+      lines.push(`• ... e ${history.length - 10} ocorrência(s) não exibida(s)`);
+    }
+  }
+  const missing: string[] = [];
+  if (!row.renavam) {
+    missing.push('Renavam');
+  }
+  if (!row.chassi) {
+    missing.push('Chassi');
+  }
+  if (!owner.nome && !row.nome_proprietario) {
+    missing.push('nome do proprietário');
+  }
+  if (!row.endereco_registro) {
+    missing.push('cidade/UF de registro');
+  }
+  if (missing.length > 0) {
+    lines.push('', `Não informado pela API nesta consulta: ${missing.join(', ')}. Use Consulta Completa para buscar esses dados.`);
+  }
   return lines.join('\n');
 }
 
@@ -503,26 +713,22 @@ function formatFleetDetails(row: Row): string {
     `Quantidade declarada: ${displayValue(row.quantidade_declarada)}`,
     `Lista parcial: ${formatBool(row.lista_parcial)}`,
   ];
-  pushSection(lines, 'Veículos', row.veiculos);
-  pushSection(lines, 'Outros dados', row.atributos, new Set([
-    'cpf',
-    'nome_proprietario',
-    'quantidade_veiculos',
-    'quantidade_declarada',
-    'lista_parcial',
-    'veiculos',
-  ]));
+  pushFields(lines, 'Veículos', row.veiculos, [
+    'placa', 'renavam', 'chassi', 'marca_modelo', 'marca', 'modelo', 'ano', 'ano_fabricacao', 'ano_modelo', 'cor', 'situacao',
+  ]);
   return lines.join('\n');
 }
 
 function formatGenericDetails(row: Row): string {
   const lines = ['Dados da consulta'];
+  const hidden = new Set(['entity', 'provider', 'atributos', 'consulta', 'raw', 'response', 'data', 'request_id', 'billing', 'id']);
+  const skip = new Set(['detalhes', 'atributos', 'raw', 'response', 'data', 'metadata']);
   for (const [key, value] of Object.entries(row)) {
-    if (value === null || value === undefined || value === '') {
+    if (hidden.has(key) || value === null || value === undefined || value === '') {
       continue;
     }
     if (Array.isArray(value) || typeof value === 'object') {
-      pushSection(lines, humanize(key), value);
+      pushSection(lines, humanize(key), value, skip);
       continue;
     }
     lines.push(`${humanize(key)}: ${displayValue(value)}`);
