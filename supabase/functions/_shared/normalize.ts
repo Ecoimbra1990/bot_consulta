@@ -29,6 +29,123 @@ function contentOf(value: unknown): any {
   return firstDefined(object.conteudo, object.content, object);
 }
 
+function labelOf(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  const object = asObject(value);
+  return firstDefined(object.abbreviation, object.sigla, object.name, object.descricao, object.description, object.valor);
+}
+
+function addressText(value: unknown): string | null {
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    const texts = value.map(addressText).filter((part): part is string => Boolean(part));
+    return texts.length > 0 ? texts.join('; ') : null;
+  }
+  if (typeof value === 'object') {
+    const block = value as Row;
+    const parts = [
+      block.logradouro,
+      block.street_type,
+      block.street,
+      block.numero,
+      block.number,
+      block.complemento,
+      block.complement,
+      block.bairro,
+      block.district,
+      labelOf(block.municipio),
+      labelOf(block.cidade),
+      labelOf(block.city),
+      labelOf(block.uf),
+      labelOf(block.state),
+      labelOf(block.estado),
+      block.cep,
+      block.postal_code,
+    ];
+    const text = parts
+      .filter((part) => part !== null && part !== undefined && part !== '')
+      .map((part) => String(part))
+      .join(', ');
+    return text || null;
+  }
+  return String(value).trim() || null;
+}
+
+function addressOf(...values: unknown[]): string | null {
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  for (const value of values) {
+    const text = addressText(value);
+    if (!text) {
+      continue;
+    }
+    for (const part of text.split(/[,;]/)) {
+      const clean = part.trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        parts.push(clean);
+      }
+    }
+  }
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
+export function vehicleRenavam(value: unknown): string {
+  const block = asObject(value);
+  const raw = firstDefined(
+    block.renavam,
+    block.nu_renavam,
+    block.numero_renavam,
+    block.codigo_renavam,
+    block.renavam_numero,
+    block.renavamNumero,
+  );
+  return raw ? String(scalar(raw) ?? '').replace(/\D/g, '') : '';
+}
+
+export function vehicleChassis(value: unknown): string | null {
+  const block = asObject(value);
+  const raw = firstDefined(
+    block.chassi,
+    block.chassis,
+    block.nu_chassi,
+    block.numero_chassi,
+    block.numeroChassi,
+    block.chassi_numero,
+    block.chassisNumber,
+    block.vin,
+  );
+  if (!raw) {
+    return null;
+  }
+  const text = String(scalar(raw) ?? '').trim();
+  return text || null;
+}
+
+function ownerNameFrom(...blocks: unknown[]): unknown {
+  for (const block of blocks) {
+    const object = asObject(block);
+    const name = firstDefined(
+      object.nome,
+      object.name,
+      object.razao_social,
+      object.razaoSocial,
+      object.nome_proprietario,
+      object.nomeProprietario,
+      object.proprietario_nome,
+      object.owner_name,
+    );
+    if (name !== null) {
+      return scalar(name);
+    }
+  }
+  return null;
+}
+
 function itemsOf(value: unknown): unknown[] {
   return asArray(firstDefined(contentOf(value), value));
 }
@@ -158,8 +275,22 @@ export function normalizeVehicle(provider: string, raw: Row, keyType: string, ke
       brandModel = [brand, model].filter(Boolean).map((part) => String(part)).join('/');
     }
   }
-  const renavam = firstDefined(vehicle.renavam, data.renavam);
-  const chassis = firstDefined(vehicle.chassi, alertVehicle.chassi, data.chassi);
+  const candidates = [vehicle, ...asArray(data.fipe_candidates).map((item) => asObject(item)), alertVehicle, data];
+  const renavam = firstDefined(...candidates.map((item) => vehicleRenavam(item) || null));
+  const chassis = firstDefined(...candidates.map((item) => vehicleChassis(item)));
+  const ownerDocument = firstDefined(
+    owner.documento,
+    owner.document,
+    asObject(data.owner).documento,
+    asObject(data.owner).document,
+    data.documento_proprietario,
+    data.owner_document,
+  );
+  const enderecoRegistro = firstDefined(
+    addressOf(vehicle.endereco, vehicle.endereco_registro, data.registration_address, data.endereco),
+    addressOf(data.registration),
+    addressOf(vehicle, alertBlock.municipioEmplacamento, alertBlock.municipio_emplacamento),
+  );
   return {
     entity: 'VEICULO',
     provider,
@@ -173,9 +304,10 @@ export function normalizeVehicle(provider: string, raw: Row, keyType: string, ke
     cor: firstDefined(vehicle.cor, vehicle.corVeiculo, alertVehicle.cor, data.cor),
     situacao: scalar(firstDefined(vehicle.situacao, vehicle.status, alertBlock.indicadorProcedencia, data.situacao)),
     proprietario: {
-      nome: firstDefined(owner.nome, owner.razao_social),
-      documento: owner.documento ?? null,
+      nome: ownerNameFrom(owner, data.owner, data.cliente, data.proprietario, vehicle, data),
+      documento: ownerDocument ?? null,
     },
+    endereco_registro: enderecoRegistro,
     alertas: {
       consta_ocorrencia: alertBlock.constaOcorrencia ?? null,
       consta_ocorrencia_ativa: alertBlock.constaOcorrenciaAtiva ?? null,
@@ -202,6 +334,18 @@ export function normalizeFleet(provider: string, raw: Row, cpf: string): Row {
     veiculos: vehicles,
     atributos: details,
   };
+}
+
+export function normalizeFleetVehicle(provider: string, rawVehicle: Row, fleet: Row, keyValue: string): Row {
+  const context: Row = { ...asObject(fleet.atributos), ...asObject(fleet) };
+  const vehicle = asObject(rawVehicle);
+  for (const [key, value] of Object.entries(vehicle)) {
+    if (key !== 'dados' && key !== 'veiculo') {
+      context[key] = value;
+    }
+  }
+  const nested = firstDefined(vehicle.dados, vehicle.veiculo);
+  return normalizeVehicle(provider, { data: { ...context, ...asObject(nested) } }, 'renavam', keyValue);
 }
 
 export function normalizePhoneResult(provider: string, raw: Row, phone: string): Row {
@@ -332,8 +476,14 @@ export function normalizeVehicleOnline(provider: string, raw: Row, keyType: stri
   const brand = firstDefined(vehicle.brand, candidate.brand);
   const model = firstDefined(vehicle.model, candidate.model);
   const brandModel = firstDefined(vehicle.brand_model, brand && model ? `${brand}/${model}` : firstDefined(brand, model));
-  const renavam = firstDefined(vehicle.renavam, candidate.renavam);
-  const chassis = firstDefined(vehicle.chassis, vehicle.chassi, candidate.chassis, candidate.chassi);
+  const candidates = [vehicle, candidate, ...asArray(data.fipe_candidates).map((item) => asObject(item)), data];
+  const renavam = firstDefined(...candidates.map((item) => vehicleRenavam(item) || null));
+  const chassis = firstDefined(...candidates.map((item) => vehicleChassis(item)));
+  const enderecoRegistro = firstDefined(
+    addressOf(vehicle.endereco, vehicle.address, data.address, data.registration_address),
+    addressOf(data.registration),
+    addressOf(vehicle, candidate),
+  );
   return {
     entity: 'VEICULO',
     provider,
@@ -347,9 +497,10 @@ export function normalizeVehicleOnline(provider: string, raw: Row, keyType: stri
     cor: firstDefined(vehicle.color, candidate.color),
     situacao: firstDefined(vehicle.status, candidate.status),
     proprietario: {
-      nome: firstDefined(owner.name, data.owner_name),
-      documento: owner.document ?? null,
+      nome: ownerNameFrom(owner, data.owner, candidate, data),
+      documento: firstDefined(owner.document, owner.documento, data.owner_document) ?? null,
     },
+    endereco_registro: enderecoRegistro,
     alertas: {
       roubo_furto: firstDefined(indicators.theft, indicators.renainf),
       leilao: indicators.auction ?? null,

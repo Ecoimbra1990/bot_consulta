@@ -91,21 +91,26 @@ describe('adaptador Verifica Online', () => {
     const fetchMock = vi.fn(async (_input: string, _init?: RequestInit) => json({
       status: 'partial',
       billing: { amount_cents: 1290 },
-      data: {
-        vehicle: {
-          plate: 'ABC1D23',
-          renavam: '12345678901',
-          brand: 'Fiat',
-          model: 'Uno',
-          manufacture_year: 2020,
-          model_year: 2021,
-          color: 'Branco',
-          status: 'Regular',
+        data: {
+          vehicle: {
+            plate: 'ABC1D23',
+            renavam: '12345678901',
+            chassis: '9BD12345678901234',
+            brand: 'Fiat',
+            model: 'Uno',
+            manufacture_year: 2020,
+            model_year: 2021,
+            color: 'Branco',
+            status: 'Regular',
+            city: { name: 'São Paulo' },
+            state: { abbreviation: 'SP' },
+          },
+          fipe_candidates: [{ chassi: '9BD12345678901234', manufacture_year: 2020, model_year: 2021, color: 'Branco' }],
+          owner: { name: 'João Silva', document: '12345678909' },
+          registration: { city: { name: 'Campinas' }, state: { abbreviation: 'SP' } },
+          indicators: { theft: false, auction: false },
         },
-        fipe_candidates: [{ chassi: '9BD12345678901234', manufacture_year: 2020, model_year: 2021, color: 'Branco' }],
-        owner: { name: 'João', document: '12345678909' },
-        indicators: { theft: false, auction: false },
-      },
+
     }));
     vi.stubGlobal('fetch', fetchMock);
     const { VerificaOnlineAdapter } = await import('../supabase/functions/_shared/provider.ts');
@@ -116,7 +121,9 @@ describe('adaptador Verifica Online', () => {
     expect(result.normalized.marca_modelo).toBe('Fiat/Uno');
     expect(result.normalized.renavam).toBe('12345678901');
     expect(result.normalized.chassi).toBe('9BD12345678901234');
+    expect(result.normalized.proprietario.nome).toBe('João Silva');
     expect(result.normalized.proprietario.documento).toBe('12345678909');
+    expect(result.normalized.endereco_registro).toBe('Campinas, SP');
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://api.verifica-online.test/datasets/veicular_completa/queries');
     expect(JSON.parse(String(init.body))).toEqual({ plate: 'ABC1D23' });

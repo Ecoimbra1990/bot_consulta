@@ -82,4 +82,25 @@ describe('módulos gerenciados pelo administrador', () => {
     expect(price.priceCents).toBe(240);
     expect(price.source).toBe('catalog');
   });
+
+  it('aceita o módulo Renavam na consulta da frota por CPF', async () => {
+    const store = new MemoryStore();
+    await store.insert('api_modules', normalizeModuleInput({
+      module_key: 'renavam',
+      label: 'Renavam',
+      entity: 'VEICULO',
+      key_type: 'renavam',
+      mode: 'full',
+      source: 'apibrasil',
+      endpoint: '/consulta/veiculos/frota',
+      service_name: 'frota-pf',
+      cost_cents: 200,
+    }));
+
+    const price = await resolvePrice(store, 'VEICULO', 'cpf', 'full', 'renavam');
+
+    expect(price.moduleKey).toBe('renavam');
+    expect(price.serviceName).toBe('frota-pf');
+    expect(price.costCents).toBe(200);
+  });
 });

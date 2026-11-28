@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeCompany, normalizePf, normalizePhoneOperator, normalizeVehicle } from '../supabase/functions/_shared/normalize.ts';
+import {
+  normalizeCompany,
+  normalizeFleet,
+  normalizeFleetVehicle,
+  normalizePf,
+  normalizePhoneOperator,
+  normalizeVehicle,
+  vehicleRenavam,
+} from '../supabase/functions/_shared/normalize.ts';
 
 describe('normalizadores da APIBrasil', () => {
   it('normaliza PF com dados da Receita e telefone', () => {
@@ -87,6 +95,57 @@ describe('normalizadores da APIBrasil', () => {
     expect(result.marca_modelo).toBe('FABRICANTE/MODELO');
     expect(result.consulta.valor).toBe('ABC1D23');
     expect(result.proprietario.documento).toBe('52998224725');
+  });
+
+  it('mantém Renavam, chassi, proprietário e endereço de cadastro completos', () => {
+    const result = normalizeVehicle(
+      'apibrasil',
+      {
+        data: {
+          dados: {
+            placa: 'ABC1D23',
+            renavam: '00012345678',
+            chassi: '9BWZZZ377VT000001',
+            proprietario: { nome: 'MARIA SILVA', documento: '52998224725' },
+            endereco: { logradouro: 'RUA A', numero: '100', municipio: 'BELO HORIZONTE', uf: 'MG' },
+          },
+        },
+      },
+      'placa',
+      'ABC1D23',
+    );
+
+    expect(result.renavam).toBe('00012345678');
+    expect(result.chassi).toBe('9BWZZZ377VT000001');
+    expect(result.proprietario.nome).toBe('MARIA SILVA');
+    expect(result.proprietario.documento).toBe('52998224725');
+    expect(result.endereco_registro).toBe('RUA A, 100, BELO HORIZONTE, MG');
+  });
+
+  it('normaliza veículo da frota preservando proprietário e endereço', () => {
+    const fleet = normalizeFleet(
+      'apibrasil',
+      {
+        data: {
+          nome_proprietario: 'JOÃO DA SILVA',
+          endereco: { cidade: 'SÃO PAULO', uf: 'SP' },
+          veiculos: [{ placa: 'ABC1D23', renavam: '12345678901', chassi: '9BD12345678901234' }],
+        },
+      },
+      '52998224725',
+    );
+
+    const vehicle = normalizeFleetVehicle('apibrasil', fleet.veiculos[0], fleet, '12345678901');
+
+    expect(vehicle.renavam).toBe('12345678901');
+    expect(vehicle.chassi).toBe('9BD12345678901234');
+    expect(vehicle.proprietario.nome).toBe('JOÃO DA SILVA');
+    expect(vehicle.endereco_registro).toBe('SÃO PAULO, SP');
+  });
+
+  it('extrai o Renavam completo mesmo quando formatado', () => {
+    expect(vehicleRenavam({ renavam: '123.456.789-01' })).toBe('12345678901');
+    expect(vehicleRenavam({ nu_renavam: '00012345678' })).toBe('00012345678');
   });
 
   it('normaliza alertas de roubo e furto da placa', () => {

@@ -5,7 +5,7 @@ import { bootstrap, createPixTopup } from '../_shared/billing.ts';
 import { config, validateRuntime } from '../_shared/env.ts';
 import { acceptConsent, exportUserData, hasConsent, requestDeletion } from '../_shared/dsr.ts';
 import { activeModules, type ActiveModule } from '../_shared/modules.ts';
-import { normalizeVehicle } from '../_shared/normalize.ts';
+import { normalizeFleetVehicle, vehicleRenavam } from '../_shared/normalize.ts';
 import { formatMoney, priceTable, resolvePrice, WELCOME_BONUS_CENTS } from '../_shared/pricing.ts';
 import { PermissionError, runQuery } from '../_shared/queries.ts';
 import { createStore } from '../_shared/store.ts';
@@ -214,6 +214,7 @@ function humanize(key: string): string {
     nome_fantasia: 'Nome fantasia',
     endereco: 'Endereço',
     enderecos: 'Endereços',
+    endereco_registro: 'Endereço de registro',
     participacao_em_empresas: 'Participação em empresas',
     nome: 'Nome',
     vinculo: 'Vínculo',
@@ -452,6 +453,7 @@ function formatPhoneDetails(row: Row): string {
 }
 
 function formatVehicleDetails(row: Row): string {
+  const owner = asRow(row.proprietario);
   const lines = [
     'Dados do veículo',
     `Placa: ${displayValue(row.placa)}`,
@@ -462,7 +464,9 @@ function formatVehicleDetails(row: Row): string {
     `Ano/modelo: ${displayValue(row.ano_modelo)}`,
     `Cor: ${displayValue(row.cor)}`,
     `Situação: ${displayValue(row.situacao)}`,
-    `Proprietário: ${displayValue(row.proprietario)}`,
+    `Proprietário: ${displayValue(owner.nome ?? row.nome_proprietario)}`,
+    `Documento do proprietário: ${displayValue(owner.documento)}`,
+    `Endereço de registro: ${displayValue(row.endereco_registro)}`,
   ];
   pushSection(lines, 'Alertas', row.alertas, new Set(['historico']));
   pushSection(lines, 'Histórico de alertas', asRow(row.alertas).historico);
@@ -476,8 +480,16 @@ function formatVehicleDetails(row: Row): string {
     'cor',
     'situacao',
     'proprietario',
+    'nome_proprietario',
+    'endereco',
+    'endereco_registro',
     'alertas',
     'rouboFurto',
+    'historico',
+    'fipe',
+    'registration',
+    'indicadores',
+    'veiculos',
   ]));
   return lines.join('\n');
 }
@@ -620,12 +632,17 @@ async function runAndReply(
   let normalized: Row = (result?.normalized_json as Row) ?? {};
   if (input.renavamFilter) {
     const vehicles = Array.isArray(normalized.veiculos) ? normalized.veiculos : [];
-    const match = vehicles.find((vehicle) => onlyDigits((vehicle as Row)?.renavam) === input.renavamFilter);
+    const match = vehicles.find((vehicle) => vehicleRenavam(vehicle) === input.renavamFilter);
     if (!match) {
       await ctx.reply('Renavam não encontrado na frota do CPF informado.', { reply_markup: await kbMain() });
       return;
     }
-    normalized = normalizeVehicle('apibrasil', { data: match }, 'renavam', input.renavamFilter);
+    normalized = normalizeFleetVehicle(
+      String(normalized.provider ?? query.provider ?? 'apibrasil'),
+      match as Row,
+      normalized,
+      input.renavamFilter,
+    );
   }
   const balance = await getWalletBalance(store, String(user.id));
   const pages = paginateText(

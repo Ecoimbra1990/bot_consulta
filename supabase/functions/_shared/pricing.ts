@@ -143,7 +143,9 @@ export async function resolvePrice(
     const rowEntity = String(row.entity ?? entity).toUpperCase();
     const rowKeyType = String(row.key_type ?? keyType).toLowerCase();
     const rowMode = String(row.mode ?? 'basic').toLowerCase() === 'full' ? 'full' : 'basic';
-    if (rowEntity !== entity.toUpperCase() || rowKeyType !== keyType.toLowerCase() || rowMode !== mode) {
+    const requestedKeyType = keyType.toLowerCase();
+    const renavamViaCpf = entity.toUpperCase() === 'VEICULO' && rowKeyType === 'renavam' && requestedKeyType === 'cpf';
+    if (rowEntity !== entity.toUpperCase() || (rowKeyType !== requestedKeyType && !renavamViaCpf) || rowMode !== mode) {
       throw new Error(`Módulo ${preferredModuleKey} não corresponde à consulta solicitada`);
     }
   }
