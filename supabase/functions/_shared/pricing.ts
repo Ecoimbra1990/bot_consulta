@@ -1,5 +1,5 @@
 import { config } from './env.ts';
-import { activeModules } from './modules.ts';
+import { activeModules, isCompleteModule, modulePreferenceRank } from './modules.ts';
 import type { Row, Store } from './types.ts';
 
 function configuredPrice(name: string, fallback: number): number {
@@ -31,7 +31,7 @@ const FALLBACK_PRICES: Record<string, number> = {
   'PF:cpf:basic': configuredPrice('CPF', 60),
   'EMPRESA:cnpj:basic': configuredPrice('CNPJ', 25),
   'TELEFONE:telefone:basic': configuredPrice('PHONE', 60),
-  'VEICULO:placa:basic': configuredPrice('PLATE', 120),
+  'VEICULO:placa:basic': configuredPrice('FULL', 300),
   'VEICULO:placa:full': configuredPrice('FULL', 300),
   'VEICULO:renavam:basic': configuredPrice('FULL', 300),
   'VEICULO:cpf:basic': configuredPrice('FULL', 300),
@@ -42,7 +42,7 @@ const MODULE_KEYS: Record<string, string> = {
   'PF:cpf:basic': 'pf-cpf',
   'EMPRESA:cnpj:basic': 'cnpj',
   'TELEFONE:telefone:basic': 'telefone',
-  'VEICULO:placa:basic': 'placa-basica',
+  'VEICULO:placa:basic': 'placa-completa',
   'VEICULO:placa:full': 'placa-completa',
   'VEICULO:renavam:basic': 'renavam',
   'VEICULO:cpf:basic': 'frota-cpf',
@@ -58,7 +58,7 @@ const DEFAULT_SERVICE_NAMES: Record<string, string> = {
   cnpj: 'cnpj_dados_basicos',
   telefone: 'cpf-cnpj-pelo-telefone',
   'placa-basica': 'consulta_placa',
-  'placa-completa': 'veicular_completa',
+  'placa-completa': 'veicular-360',
   renavam: 'frota-pf',
   'frota-cpf': 'frota-pf',
 };
@@ -131,14 +131,26 @@ export async function resolvePrice(
   const canonicalKey = moduleKeyFor(entity, keyType, mode);
   const endpoint = endpointFor(entity, keyType, mode);
   const rows = await store.select('api_modules', { limit: 500 });
+  const completeRows = rows.filter(isCompleteModule);
+  if (rows.length > 0 && completeRows.length === 0) {
+    throw new Error(`Nenhum módulo completo e sem máscara disponível para ${entity}:${keyType}`);
+  }
+  const candidates = completeRows.length > 0 ? completeRows : rows;
   const wantedEndpoint = normalizeEndpoint(endpoint);
   const row = preferredModuleKey
     ? rows.find((item) => String(item.module_key ?? '') === preferredModuleKey)
-    : rows.find((item) => String(item.module_key ?? '') === canonicalKey)
-      ?? rows.find((item) => normalizeEndpoint(item.endpoint) === wantedEndpoint && wantedEndpoint !== '');
+    : candidates.find((item) => String(item.module_key ?? '') === canonicalKey)
+      ?? candidates.find((item) => normalizeEndpoint(item.endpoint) === wantedEndpoint && wantedEndpoint !== '')
+      ?? candidates
+        .filter((item) => String(item.entity ?? entity).toUpperCase() === entity.toUpperCase()
+          && String(item.key_type ?? keyType).toLowerCase() === keyType.toLowerCase())
+        .sort((left, right) => modulePreferenceRank(left) - modulePreferenceRank(right))[0];
   if (preferredModuleKey && row) {
     if (row.active === false) {
       throw new Error(`Módulo ${preferredModuleKey} está inativo`);
+    }
+    if (!isCompleteModule(row)) {
+      throw new Error(`Módulo ${preferredModuleKey} não fornece dados completos e sem máscara`);
     }
     const rowEntity = String(row.entity ?? entity).toUpperCase();
     const rowKeyType = String(row.key_type ?? keyType).toLowerCase();
@@ -223,8 +235,7 @@ export async function priceTable(store: Store): Promise<string> {
       ['CNPJ', 'EMPRESA', 'cnpj', 'basic'],
       ['CPF', 'PF', 'cpf', 'basic'],
       ['Telefone', 'TELEFONE', 'telefone', 'basic'],
-      ['Placa básica', 'VEICULO', 'placa', 'basic'],
-      ['Completa + furto/roubo', 'VEICULO', 'placa', 'full'],
+      ['Veículo (placa completa)', 'VEICULO', 'placa', 'full'],
     ];
     for (const [label, entity, keyType, mode] of entries) {
       const price = await resolvePrice(store, entity, keyType, mode);

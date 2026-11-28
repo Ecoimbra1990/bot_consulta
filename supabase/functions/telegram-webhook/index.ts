@@ -39,11 +39,11 @@ async function kbMain(): Promise<InlineKeyboard> {
     keyboard
       .text('Pessoa Física (CPF)', 'pf:cpf')
       .row()
-      .text('Veículo (Placa)', 'veh:placa')
+      .text('Veículo (placa completa)', 'veh:placa')
       .row()
       .text('Veículo (Renavam + CPF)', 'veh:renavam')
       .row()
-      .text('Veículo (CPF atrelado)', 'veh:cpf')
+      .text('Veículo (CPF atrelado, completo)', 'veh:cpf')
       .row()
       .text('Telefone', 'phone:start')
       .row()
@@ -74,8 +74,7 @@ async function kbPackages(): Promise<InlineKeyboard> {
 
 function kbVehicleMode(): InlineKeyboard {
   return new InlineKeyboard()
-    .text('Básica', 'vehmode:basic')
-    .text('Completa + furto/roubo', 'vehmode:full')
+    .text('Consultar dados completos', 'vehmode:full')
     .row()
     .text('Voltar', 'home');
 }
@@ -177,7 +176,7 @@ async function detectInput(text: string): Promise<Detection | null> {
       state: 'detected_plate',
       data: { value: plate },
       keyboard: kbVehicleMode(),
-      message: `Placa detectada: ${plate}. Escolha o tipo de consulta:`,
+      message: `Placa detectada: ${plate}. Consulte os dados completos sem máscara:`,
     };
   }
   const digits = onlyDigits(text);
@@ -197,7 +196,7 @@ async function detectInput(text: string): Promise<Detection | null> {
   return null;
 }
 
-function humanize(key: string): string {
+function fieldLabel(key: string): string | null {
   const normalized = key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/^_+/, '').toLowerCase();
   const labels: Record<string, string> = {
     cpf: 'CPF',
@@ -218,6 +217,12 @@ function humanize(key: string): string {
     endereco_registro: 'Endereço de registro',
     participacao_em_empresas: 'Participação em empresas',
     nome: 'Nome',
+    nome_social: 'Nome social',
+    idade: 'Idade',
+    obito: 'Óbito',
+    empresa: 'Empresa',
+    cargo: 'Cargo',
+    data: 'Data',
     vinculo: 'Vínculo',
     detalhes: 'Detalhes',
     parentes: 'Parentes',
@@ -409,7 +414,7 @@ function humanize(key: string): string {
     id: 'Identificador',
     raw: 'Dados brutos',
   };
-  return labels[normalized] ?? normalized.replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+  return labels[normalized] ?? null;
 }
 
 function asRow(value: unknown): Row {
@@ -466,7 +471,11 @@ function formatFields(value: unknown, keys: string[]): string {
   const row = asRow(value);
   return keys
     .filter((key) => row[key] !== null && row[key] !== undefined && row[key] !== '')
-    .map((key) => `${humanize(key)}: ${displayValue(row[key])}`)
+    .map((key) => {
+      const label = fieldLabel(key);
+      return label ? `${label}: ${displayValue(row[key])}` : null;
+    })
+    .filter((item): item is string => item !== null)
     .join(' | ');
 }
 
@@ -519,7 +528,11 @@ function displayValue(value: unknown): string {
   if (typeof value === 'object') {
     const items = Object.entries(value as Row)
       .filter(([, entryValue]) => entryValue !== null && entryValue !== undefined && entryValue !== '')
-      .map(([key, entryValue]) => `${humanize(key)}: ${displayValue(entryValue)}`);
+      .map(([key, entryValue]) => {
+        const label = fieldLabel(key);
+        return label ? `${label}: ${displayValue(entryValue)}` : null;
+      })
+      .filter((item): item is string => item !== null);
     return items.length > 0 ? items.join(' | ') : '-';
   }
   return String(value);
@@ -534,7 +547,11 @@ function pushSection(lines: string[], title: string, value: unknown, skip?: Set<
       }
       const fields = Object.entries(entry as Row)
         .filter(([key, entryValue]) => !skip?.has(key) && entryValue !== null && entryValue !== undefined && entryValue !== '')
-        .map(([key, entryValue]) => `${humanize(key)}: ${displayValue(entryValue)}`);
+        .map(([key, entryValue]) => {
+          const label = fieldLabel(key);
+          return label ? `${label}: ${displayValue(entryValue)}` : null;
+        })
+        .filter((item): item is string => item !== null);
       if (fields.length === 1) {
         return fields[0].replace(/^[^:]*: /, '');
       }
@@ -665,7 +682,11 @@ function formatVehicleDetails(row: Row): string {
   ];
   const alertLines = Object.entries(alertas)
     .filter(([key, value]) => key !== 'historico' && value !== null && value !== undefined && value !== '')
-    .map(([key, value]) => `• ${humanize(key)}: ${displayValue(value)}`);
+    .map(([key, value]) => {
+      const label = fieldLabel(key);
+      return label ? `• ${label}: ${displayValue(value)}` : null;
+    })
+    .filter((item): item is string => item !== null);
   if (alertLines.length > 0) {
     lines.push('', '── Alertas ──', ...alertLines);
   }
@@ -675,7 +696,11 @@ function formatVehicleDetails(row: Row): string {
       const entry = asRow(item);
       return Object.entries(entry)
         .filter(([key, value]) => key !== 'chassi' && value !== null && value !== undefined && value !== '')
-        .map(([key, value]) => `${humanize(key)}: ${displayValue(value)}`)
+        .map(([key, value]) => {
+          const label = fieldLabel(key);
+          return label ? `${label}: ${displayValue(value)}` : null;
+        })
+        .filter((item): item is string => item !== null)
         .join(' | ');
     }).filter((item) => item !== '');
     if (historyLines.length > 0) {
@@ -724,14 +749,15 @@ function formatGenericDetails(row: Row): string {
   const hidden = new Set(['entity', 'provider', 'atributos', 'consulta', 'raw', 'response', 'data', 'request_id', 'billing', 'id']);
   const skip = new Set(['detalhes', 'atributos', 'raw', 'response', 'data', 'metadata']);
   for (const [key, value] of Object.entries(row)) {
-    if (hidden.has(key) || value === null || value === undefined || value === '') {
+    const label = fieldLabel(key);
+    if (!label || hidden.has(key) || value === null || value === undefined || value === '') {
       continue;
     }
     if (Array.isArray(value) || typeof value === 'object') {
-      pushSection(lines, humanize(key), value, skip);
+      pushSection(lines, label, value, skip);
       continue;
     }
-    lines.push(`${humanize(key)}: ${displayValue(value)}`);
+    lines.push(`${label}: ${displayValue(value)}`);
   }
   return lines.join('\n');
 }
@@ -1022,7 +1048,7 @@ bot.on('callback_query:data', async (ctx) => {
         entity: 'VEICULO',
         keyType: 'placa',
         keyValue: value,
-        mode: data === 'vehmode:full' ? 'full' : 'basic',
+        mode: 'full',
       });
       return;
     }

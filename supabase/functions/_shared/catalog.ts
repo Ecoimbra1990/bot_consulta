@@ -1,5 +1,5 @@
 import { config } from './env.ts';
-import { CATALOG_MODULE_DEFAULTS } from './modules.ts';
+import { CATALOG_MODULE_DEFAULTS, isCompleteDataset, isCompleteService } from './modules.ts';
 import type { Row, Store } from './types.ts';
 
 interface FoundValue {
@@ -67,7 +67,6 @@ const CANONICAL_MODULE_KEYS = new Set(['pf-cpf', 'cnpj', 'telefone', 'placa-basi
 
 const VERIFICA_MODULE_KEYS: Record<string, string> = {
   cnpj_dados_basicos: 'cnpj',
-  consulta_placa: 'placa-basica',
   veicular_completa: 'placa-completa',
 };
 
@@ -76,21 +75,13 @@ interface BenefitRule {
   preferred: string[];
 }
 
-const BASIC_PLATE_SERVICES = [
-  'consulta-placa',
-  'placa-basica',
-  'fipe-placa',
-  'dados-veiculo',
-  'veiculo-por-placa',
-];
+const BASIC_PLATE_SERVICES: string[] = [];
 
 const FULL_PLATE_SERVICES = [
   'veicular-360',
-  'placa-completa',
+  'proprietario-atual-v2',
+  'csv-renainf-renajud-bin-proprietario',
   'base-estadual',
-  'alertas-e-historico-veiculo',
-  'consulta-roubo-e-furto',
-  'roubo-furto-v2',
 ];
 
 const BENEFIT_RULES: BenefitRule[] = [
@@ -118,6 +109,9 @@ const SERVICE_ENDPOINTS: Record<string, string> = {
   'placa-completa': config.apiBrasil.vehicleFullPath || config.apiBrasil.vehiclePlatePath,
   'roubo-furto-v2': config.apiBrasil.vehiclePlatePath,
   'veicular-360': config.apiBrasil.vehiclePlatePath,
+  'proprietario-atual-v2': config.apiBrasil.vehiclePlatePath,
+  'csv-renainf-renajud-bin-proprietario': config.apiBrasil.vehiclePlatePath,
+  'base-estadual': config.apiBrasil.vehiclePlatePath,
 };
 
 function slugify(value: unknown): string {
@@ -136,6 +130,9 @@ function canonicalModuleKey(...values: unknown[]): string {
     if (CANONICAL_MODULE_KEYS.has(slug)) {
       return slug;
     }
+  }
+  if (/proprietario-atual-v2|veicular-360|csv-renainf-renajud-bin-proprietario|base-estadual/.test(joined)) {
+    return 'placa-completa';
   }
   if (/frota/.test(joined)) {
     return 'frota-cpf';
@@ -260,7 +257,11 @@ async function fetchVerificaModules(alerts: string[]): Promise<Map<string, Row>>
     for (const dataset of datasets) {
       const datasetKey = text(dataset.key);
       const moduleKey = VERIFICA_MODULE_KEYS[datasetKey];
-      if (!moduleKey || dataset.enabled === false || dataset.enabled === 0) {
+      const defaults = moduleKey ? CATALOG_MODULE_DEFAULTS[moduleKey] : undefined;
+      if (!moduleKey || !defaults || dataset.enabled === false || dataset.enabled === 0) {
+        continue;
+      }
+      if (!isCompleteDataset(defaults.entity, datasetKey)) {
         continue;
       }
       const costCents = parseMoney(dataset.price_cents, 'price_cents') ?? 0;
@@ -268,7 +269,6 @@ async function fetchVerificaModules(alerts: string[]): Promise<Map<string, Row>>
         alerts.push(`Verifica Online: dataset ${datasetKey} sem preço positivo; módulo ${moduleKey} não foi atualizado`);
         continue;
       }
-      const defaults = CATALOG_MODULE_DEFAULTS[moduleKey];
       selected.set(moduleKey, {
         module_key: moduleKey,
         label: text(dataset.name ?? dataset.description ?? datasetKey, datasetKey),
@@ -325,7 +325,8 @@ export async function syncApiCatalog(store: Store): Promise<CatalogSyncResult> {
         const foundCost = deepFind(candidate, ['cost_cents', 'price_cents', 'preco_centavos', 'custo_centavos', 'cost', 'custo', 'price', 'preco', 'valor', 'value']);
         const costCents = foundCost ? parseMoney(foundCost.value, foundCost.key) ?? 0 : 0;
         const mappedKey = canonicalModuleKey(rawModuleKey, description, rawEndpoint);
-        if (!service || costCents <= 0 || !mappedKey) {
+        const mappedEntity = CATALOG_MODULE_DEFAULTS[mappedKey]?.entity ?? '';
+        if (!service || costCents <= 0 || !mappedKey || !isCompleteService(mappedEntity, service)) {
           skipped += 1;
           continue;
         }

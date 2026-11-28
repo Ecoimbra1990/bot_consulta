@@ -52,14 +52,13 @@ describe('sincronização do catálogo de consultas', () => {
     const store = new MemoryStore();
 
     const result = await syncApiCatalog(store);
-    expect(result.modules).toBe(5);
+    expect(result.modules).toBe(4);
     expect(result.alerts).toEqual([]);
 
     const rows = await store.select('api_modules');
     expect(rows.map((row) => row.module_key).sort()).toEqual([
       'cnpj',
       'pf-cpf',
-      'placa-basica',
       'placa-completa',
       'telefone',
     ]);
@@ -81,13 +80,9 @@ describe('sincronização do catálogo de consultas', () => {
     expect(phone?.source).toBe('apibrasil');
     expect((phone?.payload_json as Record<string, unknown>).service_name).toBe('cpf-cnpj-pelo-telefone');
 
-    const basicPlate = rows.find((row) => row.module_key === 'placa-basica');
     const fullPlate = rows.find((row) => row.module_key === 'placa-completa');
-    expect(basicPlate?.cost_cents).toBe(199);
     expect(fullPlate?.cost_cents).toBe(399);
-    expect(basicPlate?.endpoint).toBe('/datasets/consulta_placa/queries');
     expect(fullPlate?.endpoint).toBe('/datasets/veicular_completa/queries');
-    expect(basicPlate?.source).toBe('verifica-online');
     expect(fullPlate?.source).toBe('verifica-online');
 
     const price = await resolvePrice(store, 'PF', 'cpf', 'basic');
@@ -97,6 +92,11 @@ describe('sincronização do catálogo de consultas', () => {
     expect(price.priceCents).toBe(2580);
     expect(price.serviceName).toBe('dados-cadastrais');
     expect(price.datasetKey).toBe('');
+
+    const plate = await resolvePrice(store, 'VEICULO', 'placa', 'basic');
+    expect(plate.moduleKey).toBe('placa-completa');
+    expect(plate.datasetKey).toBe('veicular_completa');
+    expect(plate.priceCents).toBe(800);
   });
 
   it('bloqueia módulo sem custo catalogado quando o catálogo da APIBrasil está ativo', async () => {

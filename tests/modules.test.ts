@@ -62,6 +62,33 @@ describe('módulos gerenciados pelo administrador', () => {
     expect(modules.map((module) => module.moduleKey)).toEqual(['cpf-admin']);
   });
 
+  it('oculta módulos incompletos e usa rótulos em português no menu', async () => {
+    const store = new MemoryStore();
+    await store.insert('api_modules', normalizeModuleInput({
+      module_key: 'placa-basica',
+      label: 'Consulta Placa',
+      entity: 'VEICULO',
+      key_type: 'placa',
+      mode: 'basic',
+      source: 'verifica-online',
+      cost_cents: 50,
+    }));
+    await store.insert('api_modules', normalizeModuleInput({
+      module_key: 'placa-completa',
+      label: 'Veicular Completa',
+      entity: 'VEICULO',
+      key_type: 'placa',
+      mode: 'full',
+      source: 'verifica-online',
+      cost_cents: 120,
+    }));
+
+    const modules = await activeModules(store);
+
+    expect(modules.map((module) => module.moduleKey)).toEqual(['placa-completa']);
+    expect(modules[0].label).toBe('Veículo (placa completa)');
+  });
+
   it('resolve preço e dataset de um módulo cadastrado pelo administrador', async () => {
     const store = new MemoryStore();
     await store.insert('api_modules', normalizeModuleInput({
