@@ -98,7 +98,9 @@ function isValidEncryptionKeyList(value: string): boolean {
   }
 }
 
-export function validateRuntime(): void {
+export type RuntimeProfile = 'full' | 'admin' | 'telegram';
+
+export function validateRuntime(profile: RuntimeProfile = 'full'): void {
   const isLocal = isLocalSupabaseUrl(config.supabaseUrl);
   if (config.appEnv.trim().toLowerCase() === 'dev' && !isLocal) {
     throw new Error('APP_ENV=dev só pode ser usado com uma instância Supabase local');
@@ -106,40 +108,57 @@ export function validateRuntime(): void {
   if (!config.isProduction && isLocal) {
     return;
   }
-  const insecure = [
-    config.secretKey === 'change-me' ? 'SECRET_KEY' : '',
-    config.telegram.webhookSecret === 'change-me' ? 'TELEGRAM_WEBHOOK_SECRET' : '',
-  ].filter(Boolean);
   const missing = [
     !config.supabaseUrl ? 'SUPABASE_URL' : '',
     !isHttpsUrl(config.supabaseUrl) ? 'SUPABASE_URL HTTPS' : '',
-    !isHttpsUrl(config.baseUrl) ? 'BASE_URL HTTPS' : '',
     !env('SUPABASE_SERVICE_ROLE_KEY') ? 'SUPABASE_SERVICE_ROLE_KEY' : '',
-    !(env('SUPABASE_ANON_KEY') || env('SUPABASE_PUBLISHABLE_KEY')) ? 'SUPABASE_ANON_KEY' : '',
-    !config.telegram.token ? 'TELEGRAM_BOT_TOKEN' : '',
-    !config.cpfCnpj.token ? 'CPF_CNPJ_API_TOKEN' : '',
-    !config.apiBrasil.token ? 'APIBRASIL_TOKEN' : '',
-    !config.mercadoPago.accessToken ? 'MERCADOPAGO_ACCESS_TOKEN' : '',
-    !config.mercadoPago.webhookSecret ? 'MERCADOPAGO_WEBHOOK_SECRET' : '',
-    !config.mercadoPago.payerEmail ? 'MERCADOPAGO_PAYER_EMAIL' : '',
-    !env('CRON_SECRET') ? 'CRON_SECRET' : '',
   ].filter(Boolean);
-  if (!isHttpsUrl(config.mercadoPago.apiBase) || new URL(config.mercadoPago.apiBase).hostname !== 'api.mercadopago.com') {
-    missing.push('MERCADOPAGO_API_BASE HTTPS api.mercadopago.com');
+
+  if (profile === 'full') {
+    missing.push(
+      !isHttpsUrl(config.baseUrl) ? 'BASE_URL HTTPS' : '',
+      !(env('SUPABASE_ANON_KEY') || env('SUPABASE_PUBLISHABLE_KEY')) ? 'SUPABASE_ANON_KEY' : '',
+      !config.telegram.token ? 'TELEGRAM_BOT_TOKEN' : '',
+      !config.telegram.webhookSecret || config.telegram.webhookSecret === 'change-me' ? 'TELEGRAM_WEBHOOK_SECRET' : '',
+      !config.cpfCnpj.token ? 'CPF_CNPJ_API_TOKEN' : '',
+      !config.apiBrasil.token ? 'APIBRASIL_TOKEN' : '',
+      !config.mercadoPago.accessToken ? 'MERCADOPAGO_ACCESS_TOKEN' : '',
+      !config.mercadoPago.webhookSecret ? 'MERCADOPAGO_WEBHOOK_SECRET' : '',
+      !config.mercadoPago.payerEmail ? 'MERCADOPAGO_PAYER_EMAIL' : '',
+      !env('CRON_SECRET') ? 'CRON_SECRET' : '',
+    );
+    if (!isHttpsUrl(config.mercadoPago.apiBase) || new URL(config.mercadoPago.apiBase).hostname !== 'api.mercadopago.com') {
+      missing.push('MERCADOPAGO_API_BASE HTTPS api.mercadopago.com');
+    }
+    if (config.mercadoPago.notificationUrl && !isHttpsUrl(config.mercadoPago.notificationUrl)) {
+      missing.push('MERCADOPAGO_NOTIFICATION_URL HTTPS');
+    }
+  } else if (profile === 'admin') {
+    missing.push(
+      !(env('SUPABASE_ANON_KEY') || env('SUPABASE_PUBLISHABLE_KEY')) ? 'SUPABASE_ANON_KEY' : '',
+      !env('ADMIN_EMAIL') ? 'ADMIN_EMAIL' : '',
+    );
+  } else {
+    missing.push(
+      !config.telegram.token ? 'TELEGRAM_BOT_TOKEN' : '',
+      !config.telegram.webhookSecret || config.telegram.webhookSecret === 'change-me' ? 'TELEGRAM_WEBHOOK_SECRET' : '',
+    );
   }
-  if (config.mercadoPago.notificationUrl && !isHttpsUrl(config.mercadoPago.notificationUrl)) {
-    missing.push('MERCADOPAGO_NOTIFICATION_URL HTTPS');
+
+  if (profile !== 'admin') {
+    if (config.secretKey === 'change-me') {
+      missing.push('SECRET_KEY');
+    }
+    if (config.encryptionKeys && !isValidEncryptionKeyList(config.encryptionKeys)) {
+      missing.push('ENCRYPTION_KEYS inválido');
+    }
+    if (!config.encryptionKeys && !config.fernetKey) {
+      missing.push('ENCRYPTION_KEYS ou FERNET_KEY');
+    }
   }
-  if (config.encryptionKeys && !isValidEncryptionKeyList(config.encryptionKeys)) {
-    missing.push('ENCRYPTION_KEYS inválido');
-  }
-  if (insecure.length > 0) {
-    missing.push(...insecure);
-  }
-  if (!config.encryptionKeys && !config.fernetKey) {
-    missing.push('ENCRYPTION_KEYS ou FERNET_KEY');
-  }
-  if (missing.length > 0) {
-    throw new Error(`Configuração de produção incompleta ou inválida: ${[...new Set(missing)].join(', ')}`);
+
+  const missingSettings = [...new Set(missing.filter(Boolean))];
+  if (missingSettings.length > 0) {
+    throw new Error(`Configuração de produção incompleta ou inválida: ${missingSettings.join(', ')}`);
   }
 }

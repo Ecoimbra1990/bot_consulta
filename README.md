@@ -56,6 +56,8 @@ Senhas bcrypt não são importáveis: recrie o usuário admin pelo Auth Admin AP
 
 `admin-api` desativa a verificação JWT do gateway para permitir o preflight CORS; a própria função valida o Bearer token e exige perfil admin ativo. Preserve essa validação no código e faça novo deploy de `admin-api` após alterar essa configuração.
 
+As validações de runtime são específicas por função: o webhook Telegram não deixa de responder `/start` por falta de credenciais de pagamento ou de um provedor não usado naquele momento; o painel exige apenas as configurações de Supabase/Auth/admin necessárias.
+
 ### Cloudflare Workers (workers.dev)
 
 - Root directory: `web`.

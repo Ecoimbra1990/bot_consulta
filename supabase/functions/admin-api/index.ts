@@ -12,8 +12,6 @@ import { linkTelegramAccount } from '../_shared/telegram-users.ts';
 import type { Row, Store } from '../_shared/types.ts';
 import { creditWallet, debitWallet } from '../_shared/wallet.ts';
 
-validateRuntime();
-
 interface AdminContext {
   store: Store;
   actorId: string;
@@ -539,8 +537,6 @@ const handlers: Record<string, Handler> = {
   'admin.bootstrap': async (context) => ({ ready: true, user_id: context.actorId }),
 };
 
-const store = createStore();
-
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') {
     const headers = corsHeaders(request);
@@ -551,6 +547,14 @@ Deno.serve(async (request: Request) => {
   }
   if (request.method !== 'POST') {
     return json({ ok: false, error: 'method not allowed' }, 405, request);
+  }
+  let store: Store;
+  try {
+    validateRuntime('admin');
+    store = createStore();
+  } catch (error) {
+    console.error('Admin API runtime initialization failed', error);
+    return json({ ok: false, error: 'server configuration invalid' }, 500, request);
   }
   const authorization = request.headers.get('authorization') ?? '';
   const token = authorization.replace(/^Bearer\s+/i, '');

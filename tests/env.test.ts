@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, validateRuntime } from '../supabase/functions/_shared/env.ts';
 
 const original = {
@@ -15,6 +15,7 @@ const original = {
 };
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   Object.assign(config, original);
   Object.assign(config.telegram, original.telegram);
   Object.assign(config.mercadoPago, original.mercadoPago);
@@ -36,5 +37,29 @@ describe('configuração de runtime', () => {
     config.telegram.webhookSecret = 'secure-webhook-secret';
 
     expect(() => validateRuntime()).toThrow(/APIBRASIL_TOKEN/);
+  });
+
+  it('valida o painel sem exigir segredos dos provedores usados pelo bot', () => {
+    config.appEnv = 'production';
+    config.isProduction = true;
+    config.supabaseUrl = 'https://project.supabase.co';
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-key');
+    vi.stubEnv('SUPABASE_ANON_KEY', 'anon-key');
+    vi.stubEnv('ADMIN_EMAIL', 'admin@example.com');
+
+    expect(() => validateRuntime('admin')).not.toThrow();
+  });
+
+  it('valida o webhook Telegram sem exigir credenciais de pagamento e provedores', () => {
+    config.appEnv = 'production';
+    config.isProduction = true;
+    config.supabaseUrl = 'https://project.supabase.co';
+    config.secretKey = 'secure-secret-key';
+    config.encryptionKeys = '[{"id":"v2","secret":"test-encryption-key"}]';
+    config.telegram.token = 'telegram-bot-token';
+    config.telegram.webhookSecret = 'secure-webhook-secret';
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-key');
+
+    expect(() => validateRuntime('telegram')).not.toThrow();
   });
 });

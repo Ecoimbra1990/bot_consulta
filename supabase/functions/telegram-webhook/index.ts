@@ -15,8 +15,6 @@ import type { Row } from '../_shared/types.ts';
 import { getWalletBalance, grantWelcomeBonus, InsufficientBalanceError, walletHistory } from '../_shared/wallet.ts';
 import { isValidCnpj, isValidCpf, isValidPlate, normalizePlate, onlyDigits } from '../_shared/validators.ts';
 
-validateRuntime();
-
 const store = createStore();
 const bot = new Bot(config.telegram.token || 'invalid-token');
 
@@ -1462,6 +1460,12 @@ const handleUpdate = webhookCallback(bot, 'std/http');
 Deno.serve(async (request: Request) => {
   if (request.method !== 'POST') {
     return Response.json({ ok: false, error: 'method not allowed' }, { status: 405 });
+  }
+  try {
+    validateRuntime('telegram');
+  } catch (error) {
+    console.error('Telegram runtime configuration invalid', error);
+    return Response.json({ ok: false, error: 'bot configuration invalid' }, { status: 503 });
   }
   const secret = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
   if (!secret || secret !== config.telegram.webhookSecret) {
