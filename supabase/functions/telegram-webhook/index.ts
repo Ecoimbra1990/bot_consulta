@@ -43,8 +43,8 @@ function kbHomeReply(): Keyboard {
     .text('Histórico')
     .row()
     .text('Nova consulta')
-    .resized(false)
-    .persistent(true);
+    .resized(true)
+    .oneTime(true);
 }
 
 async function kbMain(): Promise<InlineKeyboard> {
