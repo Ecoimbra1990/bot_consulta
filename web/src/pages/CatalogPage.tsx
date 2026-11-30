@@ -73,7 +73,7 @@ export function CatalogPage() {
     if (failed) {
       setError(getErrorMessage(failed));
     } else {
-      setModules((modulesResult.data ?? []) as ApiModule[]);
+      setModules(((modulesResult.data ?? []) as ApiModule[]).filter((module) => isPublicModuleKey(module.module_key)));
       setTransactions((transactionsResult.data ?? []) as WalletTransaction[]);
       setUsers((usersResult.data ?? []) as UserSummary[]);
     }
