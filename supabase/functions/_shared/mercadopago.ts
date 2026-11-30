@@ -46,9 +46,6 @@ function notificationUrl(): string {
   if (config.supabaseUrl) {
     return `${config.supabaseUrl.replace(/\/$/, '')}/functions/v1/mercadopago-webhook`;
   }
-  if (config.baseUrl) {
-    return `${config.baseUrl.replace(/\/$/, '')}/webhooks/mercadopago`;
-  }
   return '';
 }
 
@@ -105,8 +102,11 @@ export async function createPreference(input: { externalReference: string; title
     external_reference: input.externalReference,
     binary_mode: true,
   };
+  const callbackUrl = notificationUrl();
+  if (callbackUrl) {
+    body.notification_url = callbackUrl;
+  }
   if (baseUrl.startsWith('http')) {
-    body.notification_url = `${baseUrl}/webhooks/mercadopago`;
     body.back_urls = {
       success: `${baseUrl}/admin/`,
       pending: `${baseUrl}/admin/`,

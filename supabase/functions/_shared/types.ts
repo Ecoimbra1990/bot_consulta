@@ -22,6 +22,7 @@ export interface QueryOptions {
   in?: { column: string; values: unknown[] };
   order?: { column: string; ascending?: boolean };
   limit?: number;
+  offset?: number;
 }
 
 export interface Store {

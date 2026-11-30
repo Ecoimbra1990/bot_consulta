@@ -176,8 +176,9 @@ export class ApiBrasilAdapter implements QueryProvider {
       return this.unavailable(apibrasilError(body, response.status));
     }
 
-    const data = body.data && typeof body.data === 'object'
-      ? ((body.data as Row).dados ?? body.data)
+    const responseData = body.data ?? body.response;
+    const data = responseData && typeof responseData === 'object'
+      ? ((responseData as Row).dados ?? responseData)
       : {};
     return {
       provider: this.name,

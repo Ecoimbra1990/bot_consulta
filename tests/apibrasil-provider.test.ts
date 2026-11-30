@@ -40,6 +40,33 @@ describe('adapter APIBrasil', () => {
     expect(JSON.parse(String(init.body))).toEqual({ tipo: 'renainf', placa: 'ABC1D23' });
   });
 
+  it('normaliza também o envelope response usado por APIs que retornam documentos', async () => {
+    vi.stubEnv('APIBRASIL_TOKEN', 'apibrasil_test_token');
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({
+      error: false,
+      response: {
+        uf: 'BA',
+        placa: 'ABC1234',
+        pdf: 'https://gateway.apibrasil.io/proxy/?u=host%2Fpdf%2F123',
+      },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { ApiBrasilAdapter } = await import('../supabase/functions/_shared/provider.ts');
+    const definition = APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'documento-crlv-ba')!;
+
+    const result = await new ApiBrasilAdapter().queryModule(definition, {
+      placa: 'ABC1234',
+      renavam: '00000000000',
+      cpf: '00000000000',
+    });
+
+    expect(result.normalized.data).toEqual({
+      uf: 'BA',
+      placa: 'ABC1234',
+      pdf: 'https://gateway.apibrasil.io/proxy/?u=host%2Fpdf%2F123',
+    });
+  });
+
   it('trata erros no corpo com HTTP 200 como falha e não repete a consulta', async () => {
     vi.stubEnv('APIBRASIL_TOKEN', 'apibrasil_test_token');
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({

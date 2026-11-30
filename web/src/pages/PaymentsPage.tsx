@@ -5,6 +5,7 @@ import { Table, type TableColumn } from '../components/Table';
 import { getErrorMessage, invokeAdmin } from '../lib/api';
 import { formNumber, formText, toFormText, type CrudValue, type CrudValues } from '../lib/crud';
 import { formatCurrency, formatDateTime } from '../lib/format';
+import { formatPaymentKind, formatPaymentStatus } from '../lib/admin-labels';
 import { supabase } from '../lib/supabase';
 import type { Payment, User } from '../types';
 
@@ -23,21 +24,24 @@ export function PaymentsPage() {
     setLoading(true);
     setError(null);
 
-    const [paymentsResult, usersResult] = await Promise.all([
-      supabase.from('payments').select('*').order('created_at', { ascending: false }).limit(200),
-      supabase.from('users').select('id,name,email'),
-    ]);
+    try {
+      const [paymentsResult, usersResult] = await Promise.all([
+        supabase.from('payments').select('*').order('created_at', { ascending: false }).limit(200),
+        supabase.from('users').select('id,name,email'),
+      ]);
 
-    const failed = [paymentsResult.error, usersResult.error].find(Boolean);
-
-    if (failed) {
-      setError(getErrorMessage(failed));
-    } else {
-      setPayments((paymentsResult.data ?? []) as Payment[]);
-      setUsers((usersResult.data ?? []) as UserSummary[]);
+      const failed = [paymentsResult.error, usersResult.error].find(Boolean);
+      if (failed) {
+        setError(getErrorMessage(failed));
+      } else {
+        setPayments((paymentsResult.data ?? []) as Payment[]);
+        setUsers((usersResult.data ?? []) as UserSummary[]);
+      }
+    } catch (loadError) {
+      setError(getErrorMessage(loadError));
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -57,8 +61,18 @@ export function PaymentsPage() {
         ...users.map((user) => ({ value: user.id, label: `${user.name} (${user.email})` })),
       ],
     },
-    { name: 'amount_cents', label: 'Valor (centavos)', type: 'number' },
-    { name: 'credit_cents', label: 'Créditos (centavos)', type: 'number' },
+    {
+      name: 'amount_cents',
+      label: 'Valor pago (centavos)',
+      type: 'number',
+      description: 'Informe em centavos: R$ 1,00 = 100 centavos.',
+    },
+    {
+      name: 'credit_cents',
+      label: 'Crédito total (centavos)',
+      type: 'number',
+      description: 'Total que será creditado após a confirmação; inclui eventual bônus.',
+    },
     {
       name: 'kind',
       label: 'Tipo',
@@ -177,13 +191,13 @@ export function PaymentsPage() {
       ),
     },
     { header: 'Valor', render: (payment) => <span className="whitespace-nowrap">{formatCurrency(payment.amount_cents)}</span> },
-    { header: 'Créditos', render: (payment) => <span className="whitespace-nowrap">{formatCurrency(payment.credit_cents ?? 0)}</span> },
-    { header: 'Tipo', render: (payment) => payment.kind ?? '-' },
+    { header: 'Crédito total', render: (payment) => <span className="whitespace-nowrap">{formatCurrency(payment.credit_cents ?? 0)}</span> },
+    { header: 'Tipo', render: (payment) => formatPaymentKind(payment.kind) },
     {
       header: 'Status',
       render: (payment) => (
         <span className={`rounded-full px-2 py-1 text-xs ${payment.status === 'paid' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-700 text-slate-300'}`}>
-          {payment.status}
+          {formatPaymentStatus(payment.status)}
         </span>
       ),
     },
@@ -211,7 +225,7 @@ export function PaymentsPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-white">Pagamentos</h1>
-        <p className="mt-1 text-sm text-slate-400">Histórico de pagamentos recebidos</p>
+        <p className="mt-1 text-sm text-slate-400">Exibindo os 200 pagamentos mais recentes. Crédito total inclui eventual bônus.</p>
       </div>
 
       {error && <p className="rounded-md bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</p>}
@@ -219,7 +233,7 @@ export function PaymentsPage() {
       {loading ? (
         <p className="text-sm text-slate-400">Carregando...</p>
       ) : (
-        <Table columns={columns} rows={payments} rowKey={(payment) => payment.id} />
+        <Table columns={columns} rows={payments} rowKey={(payment) => payment.id} empty="Nenhum pagamento encontrado." />
       )}
 
       {editing && (

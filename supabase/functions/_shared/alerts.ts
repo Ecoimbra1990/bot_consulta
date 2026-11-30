@@ -24,11 +24,12 @@ export async function notifyAdmin(message: string): Promise<boolean> {
   return sendTelegramMessage(config.adminTelegramId, message);
 }
 
-export async function notifyAdminSafely(message: string): Promise<void> {
+export async function notifyAdminSafely(message: string): Promise<boolean> {
   try {
-    await notifyAdmin(message);
-  } catch {
-    return;
+    return await notifyAdmin(message);
+  } catch (error) {
+    console.error('Falha ao notificar o administrador', error);
+    return false;
   }
 }
 

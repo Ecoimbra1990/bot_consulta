@@ -27,6 +27,22 @@ export async function creditWallet(store: Store, input: WalletMovementInput, kin
   return Number.parseInt(String(balance), 10) || 0;
 }
 
+export async function creditWalletForPayment(
+  store: Store,
+  paymentId: string,
+  input: WalletMovementInput,
+): Promise<number> {
+  const balance = await store.rpc('wallet_credit_for_payment', {
+    p_payment_id: paymentId,
+    p_user_id: input.userId,
+    p_amount_cents: Math.round(input.amountCents),
+    p_reference: input.reference,
+    p_description: input.description,
+    p_metadata: input.metadata ?? {},
+  });
+  return Number.parseInt(String(balance), 10) || 0;
+}
+
 export async function debitWallet(store: Store, input: WalletMovementInput): Promise<number> {
   try {
     const balance = await store.rpc('wallet_debit', {

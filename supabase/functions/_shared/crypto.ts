@@ -69,15 +69,21 @@ async function normalizedSecret(secret: string): Promise<string> {
 async function keys(): Promise<EncryptionKey[]> {
   const configured: EncryptionKey[] = [];
   if (config.encryptionKeys) {
-    try {
-      const parsed = JSON.parse(config.encryptionKeys) as Array<{ id?: string; secret?: string }>;
-      for (const item of parsed) {
-        if (item && item.secret) {
-          configured.push({ id: String(item.id ?? 'v2'), secret: await normalizedSecret(item.secret) });
-        }
+    const parsed: unknown = JSON.parse(config.encryptionKeys);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      throw new Error('ENCRYPTION_KEYS deve ser uma lista não vazia');
+    }
+    const ids = new Set<string>();
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object' || !('secret' in item) || typeof item.secret !== 'string' || !item.secret) {
+        throw new Error('ENCRYPTION_KEYS contém uma chave inválida');
       }
-    } catch {
-      void 0;
+      const id = 'id' in item && typeof item.id === 'string' ? item.id : 'v2';
+      if (!id || ids.has(id)) {
+        throw new Error('ENCRYPTION_KEYS contém identificadores vazios ou duplicados');
+      }
+      ids.add(id);
+      configured.push({ id, secret: await normalizedSecret(item.secret) });
     }
   }
   if (configured.length === 0) {

@@ -1,15 +1,15 @@
-import { sendTelegramMessageSafely } from './alerts.ts';
+import { notifyAdminSafely, sendTelegramMessageSafely } from './alerts.ts';
 import { logAction } from './audit.ts';
 import { config } from './env.ts';
 import { createPixPayment, createPreference } from './mercadopago.ts';
 import type { Row, Store } from './types.ts';
-import { creditWallet } from './wallet.ts';
+import { creditWalletForPayment, debitWallet, getWalletBalance, InsufficientBalanceError } from './wallet.ts';
 
 export function mapPaymentStatus(status: string): string {
   if (status === 'approved') {
     return 'paid';
   }
-  if (['pending', 'in_process'].includes(status)) {
+  if (['pending', 'in_process', 'authorized', 'in_mediation'].includes(status)) {
     return 'pending';
   }
   return 'failed';
@@ -66,6 +66,7 @@ export async function createCheckout(store: Store, input: { userId: string; plan
     user_id: input.userId,
     plan_id: plan.id,
     provider: 'mercadopago',
+    kind: 'subscription',
     amount_cents: amountCents,
     status: 'pending',
     external_id: externalReference,
@@ -197,43 +198,111 @@ export async function processMercadoPagoPayment(store: Store, payment: Row): Pro
     : null;
   const mappedStatus = mapPaymentStatus(String(payment?.status ?? 'pending'));
   const plan = checkout?.plan_id ? await store.selectById('plans', String(checkout.plan_id)) : null;
-  const isPixCredit = String(checkout?.kind ?? '') === 'pix'
+  const isLegacySubscription = String(plan?.kind ?? '') === 'legacy'
+    || String(checkout?.kind ?? '') === 'subscription';
+  const isPixCredit = !isLegacySubscription && (
+    String(checkout?.kind ?? '') === 'pix'
     || Number.parseInt(String(checkout?.credit_cents ?? 0), 10) > 0
-    || String(plan?.kind ?? '') === 'package';
+    || String(plan?.kind ?? '') === 'package'
+  );
   const existing = paymentId
     ? await store.selectOne('payments', { eq: { mercadopago_payment_id: paymentId } })
     : null;
+  const previousPayment = existing ?? checkout;
+  const alreadyProcessed = Boolean(
+    previousPayment
+    && previousPayment.mercadopago_payment_id === paymentId
+    && previousPayment.status === mappedStatus,
+  );
+  const actualAmountCents = Math.round(Number(payment?.transaction_amount) * 100);
+  const expectedAmountCents = Number.parseInt(String(checkout?.amount_cents ?? 0), 10);
+  const currency = String(payment?.currency_id ?? '').toUpperCase();
+  const amountError = checkout && mappedStatus === 'paid' && (
+    !Number.isSafeInteger(actualAmountCents)
+    || actualAmountCents <= 0
+    || actualAmountCents !== expectedAmountCents
+    || currency !== 'BRL'
+  )
+    ? `Pagamento divergente: esperado ${expectedAmountCents} centavos em BRL; recebido ${actualAmountCents} centavos em ${currency || 'moeda não informada'}.`
+    : null;
+  const effectiveStatus = amountError ? 'failed' : mappedStatus;
   const payload: Row = {
     provider: 'mercadopago',
     mercadopago_payment_id: paymentId,
     external_id: externalReference || paymentId || `mp-${crypto.randomUUID()}`,
     external_reference: externalReference || null,
-    amount_cents: Math.round(Number(payment?.transaction_amount ?? 0) * 100),
-    status: mappedStatus,
+    amount_cents: Number.isSafeInteger(actualAmountCents) ? actualAmountCents : 0,
+    status: effectiveStatus,
     payload_json: payment,
     updated_at: new Date().toISOString(),
-    error: null,
+    error: amountError,
   };
   if (checkout) {
     payload.user_id = checkout.user_id;
     payload.plan_id = checkout.plan_id;
   }
-  const alreadyProcessed = Boolean(existing && existing.mercadopago_payment_id === paymentId && existing.status === mappedStatus);
-  const saved = existing
-    ? (await store.update('payments', existing.id, payload)) ?? existing
+  const targetPayment = existing ?? checkout;
+  const saved = targetPayment
+    ? (await store.update('payments', String(targetPayment.id), payload)) ?? targetPayment
     : await store.insert('payments', { ...payload, created_at: new Date().toISOString() });
+  if (amountError) {
+    await notifyAdminSafely(`Pagamento ${paymentId} divergente da cobrança ${externalReference}: ${amountError}`);
+  }
 
-  if (checkout?.user_id) {
-    if (mappedStatus === 'paid' && isPixCredit) {
+  const providerStatus = String(payment?.status ?? '').toLowerCase();
+  const isReversal = ['refunded', 'charged_back'].includes(providerStatus);
+  if (checkout?.user_id && isPixCredit && isReversal) {
+    const walletReference = `payment:${paymentId || externalReference}`;
+    const originalCredit = await store.selectOne('wallet_transactions', { eq: { reference: walletReference } });
+    if (originalCredit) {
+      const creditCents = Math.abs(Number(originalCredit.amount_cents));
+      const reversalReference = `reversal:${paymentId || externalReference}`;
+      let reversed = await store.selectOne('wallet_transactions', { eq: { reference: reversalReference } });
+      if (!reversed) {
+        const amountToDebit = Math.min(creditCents, await getWalletBalance(store, String(checkout.user_id)));
+        if (amountToDebit > 0) {
+          try {
+            await debitWallet(store, {
+              userId: String(checkout.user_id),
+              amountCents: amountToDebit,
+              reference: reversalReference,
+              description: 'Estorno de créditos de pagamento revertido',
+              metadata: { payment_id: paymentId, external_reference: externalReference },
+            });
+          } catch (error) {
+            if (!(error instanceof InsufficientBalanceError)) {
+              throw error;
+            }
+          }
+          reversed = await store.selectOne('wallet_transactions', { eq: { reference: reversalReference } });
+        }
+      }
+      const reversedCents = Math.abs(Number(reversed?.amount_cents ?? 0));
+      const shortfallCents = Math.max(0, creditCents - reversedCents);
+      if (shortfallCents > 0) {
+        await store.update('users', String(checkout.user_id), { status: 'blocked' });
+        const reversalError = `Estorno de créditos pendente: faltam ${shortfallCents} centavos na carteira.`;
+        await store.update('payments', String(saved.id), { error: reversalError });
+        if (previousPayment?.error !== reversalError) {
+          await notifyAdminSafely(
+            `Pagamento ${paymentId} revertido; usuário ${checkout.user_id} bloqueado. Saldo a recuperar: ${shortfallCents} centavos.`,
+          );
+        }
+      }
+    }
+  }
+
+  if (checkout?.user_id && !amountError) {
+    if (effectiveStatus === 'paid' && isPixCredit) {
       const creditCents = Number.parseInt(String(checkout.credit_cents ?? plan?.credit_cents ?? 0), 10)
         || Math.round(Number(payment?.transaction_amount ?? 0) * 100);
-      const balance = await creditWallet(store, {
+      const balance = await creditWalletForPayment(store, String(saved.id), {
         userId: String(checkout.user_id),
         amountCents: creditCents,
         reference: `payment:${paymentId || externalReference}`,
         description: `Créditos ${plan?.name ?? 'PIX'}`,
         metadata: { payment_id: paymentId, external_reference: externalReference },
-      }, 'credit');
+      });
       await store.update('users', String(checkout.user_id), { status: 'active' });
       if (checkout.telegram_chat_id) {
         const reais = (cents: number) => `R$ ${(cents / 100).toFixed(2).replace('.', ',')}`;
@@ -246,13 +315,13 @@ export async function processMercadoPagoPayment(store: Store, payment: Row): Pro
         targetId: String(saved.id),
         metadata: { credit_cents: creditCents, balance_cents: balance },
       });
-    } else if (mappedStatus === 'paid' && !alreadyProcessed) {
+    } else if (effectiveStatus === 'paid' && !isPixCredit && !alreadyProcessed) {
       await activateSubscription(store, {
         externalReference,
         userId: String(checkout.user_id),
         planId: checkout.plan_id ?? null,
       });
-    } else if (mappedStatus === 'failed' && externalReference) {
+    } else if (effectiveStatus === 'failed' && externalReference && !isPixCredit) {
       const subscription = await store.selectOne('subscriptions', { eq: { external_ref: externalReference } });
       if (subscription) {
         await store.update('subscriptions', subscription.id, { status: 'canceled' });
@@ -265,7 +334,7 @@ export async function processMercadoPagoPayment(store: Store, payment: Row): Pro
     action: 'payment.mercadopago.processed',
     targetType: 'payment',
     targetId: String(saved.id),
-    metadata: { status: mappedStatus, payment_id: paymentId, external_reference: externalReference },
+    metadata: { status: effectiveStatus, payment_id: paymentId, external_reference: externalReference },
   });
   return saved;
 }

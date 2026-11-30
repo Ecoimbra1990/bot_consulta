@@ -26,7 +26,10 @@ export class SupabaseStore implements Store {
     if (options.order) {
       query = query.order(options.order.column, { ascending: options.order.ascending ?? true });
     }
-    if (options.limit !== undefined) {
+    if (options.offset !== undefined) {
+      const pageSize = options.limit ?? 1000;
+      query = query.range(options.offset, options.offset + pageSize - 1);
+    } else if (options.limit !== undefined) {
       query = query.limit(options.limit);
     }
     return query;

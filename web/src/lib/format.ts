@@ -5,6 +5,15 @@ export function formatCurrency(cents: number): string {
   }).format(cents / 100);
 }
 
+export function parseCurrencyCents(value: string): number | null {
+  const normalized = value.trim();
+  if (!/^-?\d+(?:\.\d{3})*(?:,\d{1,2})?$/.test(normalized)) {
+    return null;
+  }
+  const cents = Math.round(Number(normalized.replace(/\./g, '').replace(',', '.')) * 100);
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) {
     return '-';

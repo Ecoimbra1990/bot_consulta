@@ -2,33 +2,51 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Navigate, useLocation } from 'react-router-dom';
 import { AdminContext } from '../lib/admin-context';
+import { getErrorMessage } from '../lib/api';
 import { supabase } from '../lib/supabase';
 
 export function AuthGuard({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const location = useLocation();
 
   useEffect(() => {
     let active = true;
 
-    void supabase.auth.getSession().then(({ data }) => {
-      if (!active) {
-        return;
-      }
+    void supabase.auth.getSession()
+      .then(({ data, error }) => {
+        if (error) {
+          throw error;
+        }
+        if (!active) {
+          return;
+        }
 
-      setSession(data.session);
-      setLoading(false);
-    });
+        setSession(data.session);
+        setAuthError(null);
+        setLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (!active) {
+          return;
+        }
+        setAuthError(getErrorMessage(error));
+        setLoading(false);
+      });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) {
         return;
       }
 
       setSession(nextSession);
+      if (event !== 'INITIAL_SESSION') {
+        setAuthError(null);
+      }
       setLoading(false);
     });
 
@@ -36,14 +54,40 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       active = false;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [retry]);
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut();
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        throw error;
+      }
+    } catch (error) {
+      setAuthError(getErrorMessage(error));
+    }
   }, []);
 
   if (loading) {
     return <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">Carregando...</div>;
+  }
+
+  if (authError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-950 px-6 text-center">
+        <p className="max-w-lg text-sm text-red-300">{authError}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setLoading(true);
+            setAuthError(null);
+            setRetry((current) => current + 1);
+          }}
+          className="rounded-md bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-white"
+        >
+          Tentar novamente
+        </button>
+      </div>
+    );
   }
 
   if (!session) {

@@ -1,4 +1,5 @@
 import { encryptText, sha256Hex } from './crypto.ts';
+import { notifyAdminSafely } from './alerts.ts';
 import * as validators from './validators.ts';
 import { onlyDigits } from './validators.ts';
 import { maskValue } from './masking.ts';
@@ -222,24 +223,52 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
       key_hash: keyHash,
       key_masked: maskKey(keyType, keyValue),
       provider: 'cache',
-      status: 'completed',
+      status: 'pending',
       cost_cents: 0,
       charged_cents: 0,
       module_key: cached.module_key ?? null,
       error: null,
       created_at: now,
     });
-    await store.upsert(
-      'query_results',
-      {
-        query_id: query.id,
-        raw_encrypted: cached.raw_encrypted,
-        normalized_json: cached.normalized_json,
-        fetched_at: now,
-      },
-      'query_id',
-    );
-    return query;
+    try {
+      await store.upsert(
+        'query_results',
+        {
+          query_id: query.id,
+          raw_encrypted: cached.raw_encrypted,
+          normalized_json: cached.normalized_json,
+          fetched_at: now,
+        },
+        'query_id',
+      );
+      const completed = await store.update('queries', query.id, { status: 'completed' });
+      if (!completed) {
+        throw new Error('Consulta não encontrada para finalizar o resultado em cache.');
+      }
+      return completed;
+    } catch (error) {
+      console.error('Falha ao carregar o resultado em cache', { queryId: query.id, error });
+      try {
+        await store.remove('query_results', query.id, 'query_id');
+      } catch (cleanupError) {
+        console.error('Falha ao remover resultado em cache incompleto', { queryId: query.id, cleanupError });
+        await notifyAdminSafely(`Falha ao remover resultado em cache incompleto da consulta ${query.id}.`);
+      }
+      let failureStateConfirmed = false;
+      try {
+        failureStateConfirmed = Boolean(await store.update('queries', query.id, {
+          status: 'failed',
+          error: 'Não foi possível carregar o resultado em cache.',
+          charged_cents: 0,
+        }));
+      } catch (updateError) {
+        console.error('Falha ao registrar erro no resultado em cache', { queryId: query.id, updateError });
+      }
+      if (!failureStateConfirmed) {
+        await notifyAdminSafely(`Não foi possível registrar a consulta ${query.id} após falha do cache.`);
+      }
+      throw new Error('Não foi possível carregar o resultado em cache. Tente novamente.');
+    }
   }
 
   const price = await resolvePrice(store, entity, keyType, mode, input.moduleKey);
@@ -260,6 +289,77 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
     created_at: now,
   });
 
+  const refund = async (reason: string): Promise<Row> => {
+    let refundError: unknown;
+    let adminNotified = false;
+    try {
+      await creditWallet(store, {
+        userId: input.userId,
+        amountCents: price.priceCents,
+        reference: `refund:${query.id}`,
+        description: 'Estorno de consulta não concluída',
+        metadata: { query_id: query.id, reason },
+      }, 'refund');
+    } catch (error) {
+      try {
+        const transaction = await store.selectOne('wallet_transactions', {
+          eq: { reference: `refund:${query.id}` },
+        });
+        const refundConfirmed = transaction
+          && String(transaction.user_id) === input.userId
+          && Number(transaction.amount_cents) === price.priceCents
+          && transaction.kind === 'refund';
+        if (refundConfirmed) {
+          console.warn('Estorno confirmado no razão após erro de resposta da carteira', { queryId: query.id });
+        } else {
+          refundError = error;
+        }
+      } catch (verificationError) {
+        refundError = verificationError;
+        console.error('Não foi possível confirmar o estorno da consulta', {
+          queryId: query.id,
+          error,
+          verificationError,
+        });
+      }
+      if (refundError) {
+        console.error('Falha ao estornar saldo da consulta', { queryId: query.id, error });
+        adminNotified = await notifyAdminSafely(
+          `Falha no estorno da consulta ${query.id}. Valor: ${price.priceCents} centavos. Verifique a carteira.`,
+        );
+      }
+    }
+    try {
+      await store.remove('query_results', query.id, 'query_id');
+    } catch (error) {
+      console.error('Falha ao remover resultado de consulta não concluída', { queryId: query.id, error });
+      await notifyAdminSafely(`Falha ao remover o resultado não concluído da consulta ${query.id}.`);
+    }
+    const errorMessage = refundError
+      ? `${reason}. Estorno pendente; ${adminNotified ? 'o suporte foi notificado.' : 'entre em contato com o suporte.'}`
+      : reason;
+    try {
+      const updated = await store.update('queries', query.id, {
+        status: 'failed',
+        error: errorMessage.slice(0, 1000),
+        charged_cents: refundError ? price.priceCents : 0,
+        provider: null,
+      });
+      if (!updated) {
+        throw new Error('Consulta não encontrada para atualizar após falha.');
+      }
+      return updated;
+    } catch (error) {
+      console.error('Falha ao registrar o estado final da consulta', { queryId: query.id, error });
+      const adminNotified = await notifyAdminSafely(
+        `Falha ao registrar a consulta ${query.id} após tentativa de estorno.`,
+      );
+      throw new Error(
+        `A consulta falhou e não foi possível confirmar o estado do estorno. ${adminNotified ? 'O suporte foi notificado.' : 'Entre em contato com o suporte.'}`,
+      );
+    }
+  };
+
   try {
     await debitWallet(store, {
       userId: input.userId,
@@ -271,29 +371,26 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
   } catch (error) {
     if (error instanceof InsufficientBalanceError) {
       await store.update('queries', query.id, { status: 'failed', error: error.message, charged_cents: 0 });
+      throw error;
+    } else {
+      try {
+        const debit = await store.selectOne('wallet_transactions', { eq: { reference: `query:${query.id}` } });
+        if (debit) {
+          return refund('Falha ao confirmar a reserva de saldo; a consulta não foi enviada ao provedor');
+        }
+        await store.update('queries', query.id, {
+          status: 'failed',
+          error: 'Não foi possível reservar o saldo da consulta.',
+          charged_cents: 0,
+        });
+      } catch (verificationError) {
+        console.error('Não foi possível confirmar a reserva da consulta', { queryId: query.id, verificationError });
+        await notifyAdminSafely(`Não foi possível confirmar a reserva da consulta ${query.id}. Verifique a carteira.`);
+        throw new Error('Não foi possível confirmar a reserva de saldo. Confira o histórico antes de tentar novamente.');
+      }
     }
-    throw error;
+    throw new Error('Não foi possível reservar o saldo para a consulta. Tente novamente.');
   }
-
-  const refund = async (reason: string): Promise<Row> => {
-    try {
-      await creditWallet(store, {
-        userId: input.userId,
-        amountCents: price.priceCents,
-        reference: `refund:${query.id}`,
-        description: 'Estorno de consulta não concluída',
-        metadata: { query_id: query.id, reason },
-      }, 'refund');
-    } catch {
-      return (await store.selectById('queries', query.id)) ?? query;
-    }
-    return (await store.update('queries', query.id, {
-      status: 'failed',
-      error: reason,
-      charged_cents: 0,
-      provider: null,
-    })) ?? query;
-  };
 
   let result: ProviderResult;
   try {
@@ -307,23 +404,34 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
   }
 
   const normalized = { ...result.normalized, module_label: price.moduleLabel };
-  const rawEncrypted = await encryptText(JSON.stringify(result.raw));
-  await store.upsert(
-    'query_results',
-    { query_id: query.id, raw_encrypted: rawEncrypted, normalized_json: normalized, fetched_at: now },
-    'query_id',
-  );
-  await store.update('queries', query.id, {
-    status: 'completed',
-    provider: result.provider,
-    cost_cents: result.cost_cents || price.costCents,
-    charged_cents: price.priceCents,
-    module_key: price.moduleKey,
-    error: null,
-  });
+  let rawEncrypted: string;
+  let completedQuery: Row;
+  try {
+    rawEncrypted = await encryptText(JSON.stringify(result.raw));
+    await store.upsert(
+      'query_results',
+      { query_id: query.id, raw_encrypted: rawEncrypted, normalized_json: normalized, fetched_at: now },
+      'query_id',
+    );
+    const updated = await store.update('queries', query.id, {
+      status: 'completed',
+      provider: result.provider,
+      cost_cents: result.cost_cents || price.costCents,
+      charged_cents: price.priceCents,
+      module_key: price.moduleKey,
+      error: null,
+    });
+    if (!updated) {
+      throw new Error('Consulta não encontrada para finalizar.');
+    }
+    completedQuery = updated;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'Falha ao armazenar o resultado';
+    return refund(`Falha ao salvar o resultado da consulta: ${reason}`);
+  }
   if (!result.raw?.mock) {
-    const settings = await getRuntimeSettings(store);
     try {
+      const settings = await getRuntimeSettings(store);
       await store.upsert(
         'query_cache',
         {
@@ -343,7 +451,7 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
       console.warn('Falha ao gravar cache da consulta', error);
     }
   }
-  return (await store.selectById('queries', query.id)) ?? query;
+  return completedQuery;
 }
 
 export class PermissionError extends Error {}

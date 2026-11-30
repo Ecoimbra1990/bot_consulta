@@ -54,6 +54,36 @@ class FailingCacheStore extends MemoryStore {
   }
 }
 
+class FailingRefundStore extends MemoryStore {
+  override async rpc(name: string, args: Row): Promise<any> {
+    if (name === 'wallet_credit' && String(args.p_reference).startsWith('refund:')) {
+      throw new Error('wallet indisponível');
+    }
+    return super.rpc(name, args);
+  }
+}
+
+class LostRefundResponseStore extends MemoryStore {
+  override async rpc(name: string, args: Row): Promise<any> {
+    const result = await super.rpc(name, args);
+    if (name === 'wallet_credit' && String(args.p_reference).startsWith('refund:')) {
+      throw new Error('resposta da carteira perdida');
+    }
+    return result;
+  }
+}
+
+class FailingResultStore extends MemoryStore {
+  failResultWrites = true;
+
+  override async upsert(table: string, row: Row, onConflict = 'id'): Promise<Row> {
+    if (this.failResultWrites && table === 'query_results') {
+      throw new Error('resultado indisponível');
+    }
+    return super.upsert(table, row, onConflict);
+  }
+}
+
 describe('execução de consultas', () => {
   it('valida CPF antes de chamar o provedor', async () => {
     const store = new MemoryStore();
@@ -149,6 +179,99 @@ describe('execução de consultas', () => {
     expect(await balance(store, 'u1')).toBe(100_000);
     const movements = await store.select('wallet_transactions', { eq: { user_id: 'u1' } });
     expect(movements.map((item) => item.kind)).toEqual(['debit', 'refund']);
+  });
+
+  it('mantém a cobrança visível e alerta quando o estorno não pode ser confirmado', async () => {
+    const store = new FailingRefundStore();
+    await seedUser(store, 'u1');
+    const provider = fakeProvider();
+    vi.mocked(provider.queryModule).mockResolvedValueOnce({
+      provider: 'cpfcnpj',
+      ok: false,
+      normalized: {},
+      raw: {},
+      error: 'Provedor indisponível',
+      cost_cents: 0,
+    });
+
+    const result = await runQuery(store, {
+      userId: 'u1',
+      entity: 'PF',
+      keyType: 'cpf',
+      keyValue: '52998224725',
+      provider,
+    });
+
+    expect(result).toMatchObject({ status: 'failed', charged_cents: 70 });
+    expect(result.error).toContain('Estorno pendente');
+    expect(await balance(store, 'u1')).toBe(99_930);
+  });
+
+  it('reconcilia estorno concluído quando a resposta da RPC se perde', async () => {
+    const store = new LostRefundResponseStore();
+    await seedUser(store, 'u1');
+    const provider = fakeProvider();
+    vi.mocked(provider.queryModule).mockResolvedValueOnce({
+      provider: 'cpfcnpj',
+      ok: false,
+      normalized: {},
+      raw: {},
+      error: 'Provedor indisponível',
+      cost_cents: 0,
+    });
+
+    const result = await runQuery(store, {
+      userId: 'u1',
+      entity: 'PF',
+      keyType: 'cpf',
+      keyValue: '52998224725',
+      provider,
+    });
+
+    expect(result).toMatchObject({ status: 'failed', charged_cents: 0 });
+    expect(result.error).not.toContain('Estorno pendente');
+    expect(await balance(store, 'u1')).toBe(100_000);
+    expect(await store.count('wallet_transactions')).toBe(2);
+  });
+
+  it('estorna a cobrança quando não consegue salvar o resultado do provedor', async () => {
+    const store = new FailingResultStore();
+    await seedUser(store, 'u1');
+
+    const result = await runQuery(store, {
+      userId: 'u1',
+      entity: 'PF',
+      keyType: 'cpf',
+      keyValue: '52998224725',
+      provider: fakeProvider(),
+    });
+
+    expect(result).toMatchObject({ status: 'failed', charged_cents: 0 });
+    expect(result.error).toContain('Falha ao salvar o resultado');
+    expect(await balance(store, 'u1')).toBe(100_000);
+    expect(await store.count('query_results')).toBe(0);
+  });
+
+  it('marca a consulta como falha sem cobrança se não consegue carregar o cache', async () => {
+    const store = new FailingResultStore();
+    store.failResultWrites = false;
+    await seedUser(store, 'u1');
+    const input = {
+      userId: 'u1',
+      entity: 'PF' as const,
+      keyType: 'cpf' as const,
+      keyValue: '52998224725',
+      provider: fakeProvider(),
+    };
+    await runQuery(store, input);
+    const balanceBeforeCache = await balance(store, 'u1');
+    store.failResultWrites = true;
+
+    await expect(runQuery(store, input)).rejects.toThrow('Não foi possível carregar o resultado em cache');
+
+    expect((await store.select('queries', { order: { column: 'created_at', ascending: false } }))[0])
+      .toMatchObject({ status: 'failed', charged_cents: 0 });
+    expect(await balance(store, 'u1')).toBe(balanceBeforeCache);
   });
 
   it('valida CPF ou CNPJ para o pacote de protestos', async () => {

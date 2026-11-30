@@ -15,16 +15,20 @@ export function LoginPage() {
     setLoading(true);
     setError(null);
 
-    const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-
-    setLoading(false);
-
-    if (signInError) {
+    try {
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (signInError) {
+        throw signInError;
+      }
+      navigate('/admin', { replace: true });
+    } catch (signInError) {
       setError(getErrorMessage(signInError));
-      return;
+    } finally {
+      setLoading(false);
     }
-
-    navigate('/admin', { replace: true });
   }
 
   return (

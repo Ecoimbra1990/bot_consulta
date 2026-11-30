@@ -32,6 +32,9 @@ export class MemoryStore implements Store {
         return ascending ? a.localeCompare(b) : b.localeCompare(a);
       });
     }
+    if (options.offset !== undefined) {
+      rows = rows.slice(options.offset);
+    }
     if (options.limit !== undefined) {
       rows = rows.slice(0, options.limit);
     }
@@ -117,6 +120,17 @@ export class MemoryStore implements Store {
         expires_at: new Date(now + 120_000).toISOString(),
       });
       return true;
+    }
+
+    if (name === 'wallet_credit_for_payment') {
+      const payment = await this.selectById('payments', String(args.p_payment_id));
+      if (payment?.status !== 'paid' || String(payment.user_id) !== String(args.p_user_id)) {
+        throw new Error('pagamento não está confirmado para creditar a carteira');
+      }
+      return this.rpc('wallet_credit', {
+        ...args,
+        p_kind: 'credit',
+      });
     }
 
     if (name === 'wallet_credit' || name === 'wallet_debit') {

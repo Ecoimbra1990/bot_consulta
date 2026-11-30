@@ -3,12 +3,15 @@ import { activateManualSubscription } from '../_shared/billing.ts';
 import { logAction } from '../_shared/audit.ts';
 import { syncApiCatalog } from '../_shared/catalog.ts';
 import { resolveDeletion } from '../_shared/dsr.ts';
+import { validateRuntime } from '../_shared/env.ts';
 import { availableModuleDefinitions, normalizeModuleInput } from '../_shared/modules.ts';
 import { updateRuntimeSettings } from '../_shared/settings.ts';
 import { createStore } from '../_shared/store.ts';
 import { linkTelegramAccount } from '../_shared/telegram-users.ts';
 import type { Row, Store } from '../_shared/types.ts';
 import { creditWallet, debitWallet } from '../_shared/wallet.ts';
+
+validateRuntime();
 
 interface AdminContext {
   store: Store;
@@ -74,17 +77,31 @@ async function createUser(context: AdminContext): Promise<Row> {
   if (!authUserId) {
     throw new Error('Falha ao criar usuário no Supabase Auth');
   }
-  const user = await store.insert('users', {
-    name: payload.name ?? null,
-    telegram_id: payload.telegram_id ?? null,
-    email,
-    auth_user_id: authUserId,
-    password_hash: null,
-    role,
-    status,
-    created_at: new Date().toISOString(),
-  });
-  return user;
+  try {
+    return await store.insert('users', {
+      name: payload.name ?? null,
+      telegram_id: payload.telegram_id ?? null,
+      email,
+      auth_user_id: authUserId,
+      password_hash: null,
+      role,
+      status,
+      created_at: new Date().toISOString(),
+    });
+  } catch (insertError) {
+    try {
+      const { error: rollbackError } = await admin.auth.admin.deleteUser(authUserId);
+      if (rollbackError) {
+        console.error('Falha ao remover usuário Auth após erro ao criar perfil', {
+          authUserId,
+          error: rollbackError.message,
+        });
+      }
+    } catch (rollbackError) {
+      console.error('Falha ao remover usuário Auth após erro ao criar perfil', { authUserId, rollbackError });
+    }
+    throw insertError;
+  }
 }
 
 interface CrudSpec {
@@ -108,7 +125,7 @@ const REQUIRED_NON_NULL = new Set(['price_cents', 'amount_cents', 'cost_cents', 
 const TIMESTAMP_COLUMNS = new Set(['starts_at', 'ends_at']);
 const ENUM_VALUES: Record<string, string[]> = {
   role: ['admin', 'user'],
-  kind: ['package', 'legacy', 'pix', 'credit', 'bonus', 'manual'],
+  kind: ['package', 'legacy', 'pix', 'credit', 'bonus', 'manual', 'subscription'],
   entity: ['PF', 'EMPRESA', 'TELEFONE', 'VEICULO', 'VEICULO_FROTA', 'DOCUMENTO', 'NIS'],
 };
 
@@ -201,20 +218,14 @@ async function updateUser(context: AdminContext, userId: string, patch: Row): Pr
     throw new Error('Telegram ID inválido');
   }
   const authUserId = current.auth_user_id ? String(current.auth_user_id) : null;
-  if (authUserId) {
-    const admin = serviceClient();
+  const admin = authUserId ? serviceClient() : null;
+  let appMetadata: Row | null = null;
+  if (authUserId && admin) {
     const { data: authData, error: authFetchError } = await admin.auth.admin.getUserById(authUserId);
     if (authFetchError && !/not found/i.test(authFetchError.message)) {
       throw new Error(authFetchError.message);
     }
-    const appMetadata = { ...(authData?.user?.app_metadata ?? {}), role };
-    const { error: authUpdateError } = await admin.auth.admin.updateUserById(authUserId, {
-      email,
-      app_metadata: appMetadata,
-    });
-    if (authUpdateError) {
-      throw new Error(authUpdateError.message);
-    }
+    appMetadata = { ...(authData?.user?.app_metadata ?? {}), role };
   }
   const updated = await context.store.update('users', userId, {
     name,
@@ -225,6 +236,37 @@ async function updateUser(context: AdminContext, userId: string, patch: Row): Pr
   });
   if (!updated) {
     throw new Error('Usuário não encontrado');
+  }
+  if (authUserId && admin && appMetadata) {
+    try {
+      const { error: authUpdateError } = await admin.auth.admin.updateUserById(authUserId, {
+        email,
+        app_metadata: appMetadata,
+      });
+      if (authUpdateError) {
+        throw new Error(authUpdateError.message);
+      }
+    } catch (authError) {
+      try {
+        const rolledBack = await context.store.update('users', userId, {
+          name: current.name,
+          email: current.email,
+          telegram_id: current.telegram_id,
+          role: current.role,
+          status: current.status,
+        });
+        if (!rolledBack) {
+          throw new Error('Perfil não encontrado para reverter a atualização');
+        }
+      } catch (rollbackError) {
+        console.error('Falha ao reverter o perfil após erro no Supabase Auth', {
+          userId,
+          authError,
+          rollbackError,
+        });
+      }
+      throw authError;
+    }
   }
   await logAction(context.store, {
     actorUserId: context.actorId,
@@ -436,7 +478,17 @@ const handlers: Record<string, Handler> = {
   'dsr.resolve': async (context) => {
     const requestId = String(context.payload.request_id ?? context.payload.requestId ?? '');
     const approve = context.payload.approve === true || context.payload.approve === 'true';
-    const result = await resolveDeletion(context.store, { requestId, actorUserId: context.actorId, approve });
+    const result = await resolveDeletion(context.store, {
+      requestId,
+      actorUserId: context.actorId,
+      approve,
+      deleteAuthUser: async (authUserId) => {
+        const { error } = await serviceClient().auth.admin.deleteUser(authUserId);
+        if (error && !/not found/i.test(error.message)) {
+          throw new Error(error.message);
+        }
+      },
+    });
     return result;
   },
   'module.create': async (context) => {
@@ -541,7 +593,7 @@ Deno.serve(async (request: Request) => {
     return json({ ok: false, error: 'forbidden' }, 403, request);
   }
   const publicUser = await store.selectOne('users', { eq: { auth_user_id: authUser.user.id } });
-  if (!publicUser) {
+  if (!publicUser || publicUser.role !== 'admin' || publicUser.status !== 'active') {
     return json({ ok: false, error: 'admin user not found' }, 403, request);
   }
   let body: Row;

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCheckout, createPixTopup, expireSubscriptions, mapPaymentStatus, processMercadoPagoPayment } from '../supabase/functions/_shared/billing.ts';
+import { debitWallet } from '../supabase/functions/_shared/wallet.ts';
 import type { Row } from '../supabase/functions/_shared/types.ts';
 import { MemoryStore } from './helpers/memory-store.ts';
 
@@ -38,11 +39,14 @@ describe('billing', () => {
       status: 'approved',
       external_reference: checkout.external_reference,
       transaction_amount: 49.9,
+      currency_id: 'BRL',
     };
     await processMercadoPagoPayment(store, payment);
     await processMercadoPagoPayment(store, payment);
 
     expect(await store.select('subscriptions', { eq: { external_ref: checkout.external_reference } })).toHaveLength(1);
+    expect(await store.count('payments')).toBe(1);
+    expect(await store.count('wallet_transactions')).toBe(0);
     const user = await store.selectById('users', 'u1');
     expect(user?.status).toBe('active');
   });
@@ -92,6 +96,7 @@ describe('billing', () => {
       status: 'approved',
       external_reference: pix.external_reference,
       transaction_amount: 30,
+      currency_id: 'BRL',
     };
     await processMercadoPagoPayment(store, payment);
     await processMercadoPagoPayment(store, payment);
@@ -99,6 +104,86 @@ describe('billing', () => {
     const user = await store.selectById('users', 'u1');
     expect(user?.wallet_balance_cents).toBe(3500);
     expect(await store.select('wallet_transactions', { eq: { user_id: 'u1' } })).toHaveLength(1);
+    expect(await store.count('payments')).toBe(1);
+  });
+
+  it('não credita carteira quando o valor ou a moeda do pagamento diverge', async () => {
+    const store = new MemoryStore();
+    await store.insert('users', { id: 'u1', status: 'pending', wallet_balance_cents: 0 });
+    const plan = await store.insert('plans', {
+      id: 'pkg1',
+      name: 'Operacional',
+      price_cents: 3000,
+      credit_cents: 3500,
+      active: true,
+      kind: 'package',
+    });
+    const pix = await store.insert('payments', {
+      user_id: 'u1',
+      plan_id: plan.id,
+      external_reference: 'pix-mismatch',
+      external_id: 'pix-mismatch',
+      amount_cents: 3000,
+      credit_cents: 3500,
+      kind: 'pix',
+      status: 'pending',
+    });
+
+    const result = await processMercadoPagoPayment(store, {
+      id: 123456,
+      status: 'approved',
+      external_reference: pix.external_reference,
+      transaction_amount: 31,
+      currency_id: 'USD',
+    });
+
+    expect(result).toMatchObject({ status: 'failed' });
+    expect(result.error).toContain('Pagamento divergente');
+    expect((await store.selectById('users', 'u1'))?.wallet_balance_cents).toBe(0);
+    expect(await store.count('wallet_transactions')).toBe(0);
+  });
+
+  it('recupera créditos disponíveis quando um pagamento PIX é estornado', async () => {
+    const store = new MemoryStore();
+    await store.insert('users', { id: 'u1', status: 'pending', wallet_balance_cents: 0 });
+    const plan = await store.insert('plans', {
+      id: 'pkg1',
+      name: 'Operacional',
+      price_cents: 3000,
+      credit_cents: 3500,
+      active: true,
+      kind: 'package',
+    });
+    const pix = await store.insert('payments', {
+      user_id: 'u1',
+      plan_id: plan.id,
+      external_reference: 'pix-refund',
+      external_id: 'pix-refund',
+      amount_cents: 3000,
+      credit_cents: 3500,
+      kind: 'pix',
+      status: 'pending',
+    });
+    const paidPayment = {
+      id: 123456,
+      status: 'approved',
+      external_reference: pix.external_reference,
+      transaction_amount: 30,
+      currency_id: 'BRL',
+    };
+    await processMercadoPagoPayment(store, paidPayment);
+    await debitWallet(store, {
+      userId: 'u1',
+      amountCents: 1000,
+      reference: 'query:spent',
+      description: 'Consulta',
+    });
+
+    await processMercadoPagoPayment(store, { ...paidPayment, status: 'refunded' });
+
+    expect((await store.selectById('users', 'u1'))).toMatchObject({ status: 'blocked', wallet_balance_cents: 0 });
+    expect(await store.select('wallet_transactions', { eq: { user_id: 'u1' } })).toHaveLength(3);
+    expect((await store.select('payments'))[0]?.error).toContain('faltam 1000 centavos');
   });
 
   it('expõe a causa real quando falha ao gerar PIX', async () => {

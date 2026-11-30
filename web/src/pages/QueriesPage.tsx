@@ -5,6 +5,7 @@ import { Table, type TableColumn } from '../components/Table';
 import { getErrorMessage, invokeAdmin } from '../lib/api';
 import { formNumber, formText, toFormText, type CrudValue, type CrudValues } from '../lib/crud';
 import { formatCurrency, formatDateTime } from '../lib/format';
+import { formatProviderName, formatQueryEntity, formatQueryKeyType, formatQueryStatus } from '../lib/admin-labels';
 import { queryFields } from '../lib/query-fields';
 import { supabase } from '../lib/supabase';
 import type { Query } from '../types';
@@ -21,19 +22,23 @@ export function QueriesPage() {
     setLoading(true);
     setError(null);
 
-    const { data, error: loadError } = await supabase
-      .from('queries')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(200);
+    try {
+      const { data, error: loadError } = await supabase
+        .from('queries')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(200);
 
-    if (loadError) {
+      if (loadError) {
+        setError(getErrorMessage(loadError));
+      } else {
+        setQueries((data ?? []) as Query[]);
+      }
+    } catch (loadError) {
       setError(getErrorMessage(loadError));
-    } else {
-      setQueries((data ?? []) as Query[]);
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -113,26 +118,26 @@ export function QueriesPage() {
       header: 'ID',
       render: (query) => <span className="font-mono text-xs text-slate-400">{query.id.slice(0, 8)}</span>,
     },
-    { header: 'Entidade', render: (query) => query.entity },
+    { header: 'Entidade', render: (query) => formatQueryEntity(query.entity) },
     { header: 'Chave', render: (query) => <span className="font-mono">{query.key_masked}</span> },
-    { header: 'Tipo', render: (query) => query.key_type },
+    { header: 'Tipo', render: (query) => formatQueryKeyType(query.key_type) },
     {
       header: 'Status',
       render: (query) => (
         <span className={`rounded-full px-2 py-1 text-xs ${
           query.status === 'completed' ? 'bg-emerald-500/15 text-emerald-300' : query.status === 'failed' ? 'bg-red-500/15 text-red-300' : 'bg-amber-500/15 text-amber-300'
         }`}>
-          {query.status}
+          {formatQueryStatus(query.status)}
         </span>
       ),
     },
-    { header: 'Provedor', render: (query) => query.provider ?? '-' },
+    { header: 'Provedor', render: (query) => formatProviderName(query.provider) },
     { header: 'Módulo', render: (query) => query.module_key ?? '-' },
     { header: 'Custo', render: (query) => formatCurrency(query.cost_cents) },
     { header: 'Cobrado', render: (query) => formatCurrency(query.charged_cents ?? 0) },
     {
       header: 'Erro',
-      render: (query) => <span className="max-w-xs truncate text-red-300" title={query.error ?? ''}>{query.error ?? '-'}</span>,
+      render: (query) => <span className="inline-block max-w-xs truncate align-bottom text-red-300" title={query.error ?? ''}>{query.error ?? '-'}</span>,
     },
     {
       header: 'Criado em',
@@ -154,7 +159,7 @@ export function QueriesPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-white">Consultas</h1>
-        <p className="mt-1 text-sm text-slate-400">Consultas realizadas pelos usuários</p>
+        <p className="mt-1 text-sm text-slate-400">Exibindo as 200 consultas mais recentes.</p>
       </div>
 
       {error && <p className="rounded-md bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</p>}
@@ -162,7 +167,7 @@ export function QueriesPage() {
       {loading ? (
         <p className="text-sm text-slate-400">Carregando...</p>
       ) : (
-        <Table columns={columns} rows={queries} rowKey={(query) => query.id} />
+        <Table columns={columns} rows={queries} rowKey={(query) => query.id} empty="Nenhuma consulta encontrada." />
       )}
 
       {editing && (

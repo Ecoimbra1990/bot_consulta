@@ -5,6 +5,7 @@ import { Table, type TableColumn } from '../components/Table';
 import { getErrorMessage, invokeAdmin } from '../lib/api';
 import { formBool, formNumber, formText, toFormBool, toFormText, type CrudValue, type CrudValues } from '../lib/crud';
 import { formatCurrency, formatDateTime } from '../lib/format';
+import { formatWalletTransactionKind } from '../lib/admin-labels';
 import { supabase } from '../lib/supabase';
 import type { ApiModule, User, WalletTransaction } from '../types';
 
@@ -80,7 +81,15 @@ function moduleFields(isNew: boolean, available: AvailableModule[], categories: 
       options: categories.map((category) => ({ value: category, label: category })),
     },
     { name: 'menu_order', label: 'Ordem no menu', type: 'number', min: 0, step: 1, required: true },
-    { name: 'cost_cents', label: 'Custo da API (centavos)', type: 'number', min: 0, step: 1, required: true },
+    {
+      name: 'cost_cents',
+      label: 'Custo da API (centavos)',
+      type: 'number',
+      min: 0,
+      step: 1,
+      required: true,
+      description: 'Informe em centavos: R$ 1,00 = 100 centavos.',
+    },
     {
       name: 'margin_percent',
       label: 'Margem bruta sobre a cobrança (%)',
@@ -284,7 +293,7 @@ export function CatalogPage() {
   const moduleColumns: TableColumn<ApiModule>[] = [
     {
       header: 'Módulo',
-      className: 'w-[20%]',
+      className: 'min-w-[220px]',
       render: (module) => (
         <div className="min-w-0">
           <div className="break-words font-medium text-white">
@@ -296,15 +305,15 @@ export function CatalogPage() {
         </div>
       ),
     },
-    { header: 'Grupo', className: 'w-[11%]', render: (module) => module.category ?? '-' },
+    { header: 'Grupo', className: 'min-w-[130px]', render: (module) => module.category ?? '-' },
     {
       header: 'Custo API',
-      className: 'w-[8%] whitespace-nowrap',
+      className: 'min-w-[100px] whitespace-nowrap',
       render: (module) => formatCurrency(module.cost_cents),
     },
     {
       header: 'Margem bruta',
-      className: 'w-[8%] whitespace-nowrap',
+      className: 'min-w-[110px] whitespace-nowrap',
       render: (module) => {
         const margin = Number(module.margin_percent);
         return Number.isFinite(margin)
@@ -314,7 +323,7 @@ export function CatalogPage() {
     },
     {
       header: 'Sugestão cobrança',
-      className: 'w-[11%] whitespace-nowrap',
+      className: 'min-w-[145px] whitespace-nowrap',
       render: (module) => {
         const price = calculatedPrice(module);
         return price ? formatCurrency(price.priceCents) : '-';
@@ -322,20 +331,20 @@ export function CatalogPage() {
     },
     {
       header: 'Lucro bruto',
-      className: 'w-[10%] whitespace-nowrap',
+      className: 'min-w-[115px] whitespace-nowrap',
       render: (module) => {
         const price = calculatedPrice(module);
         return price ? `+${formatCurrency(price.profitCents)}` : '-';
       },
     },
     {
-      header: 'Saldo do pacote',
-      className: 'w-[8%] whitespace-nowrap',
+      header: 'Saldo no provedor',
+      className: 'min-w-[120px] whitespace-nowrap',
       render: (module) => module.provider_balance ?? '-',
     },
     {
       header: 'Telegram',
-      className: 'w-[7%]',
+      className: 'min-w-[95px]',
       render: (module) => {
         if (!isPublicModuleKey(module.module_key)) {
           return 'Indisponível';
@@ -345,12 +354,12 @@ export function CatalogPage() {
     },
     {
       header: 'Atualizado',
-      className: 'w-[8%] break-words',
+      className: 'min-w-[140px] whitespace-nowrap',
       render: (module) => formatDateTime(module.updated_at),
     },
     {
       header: 'Ações',
-      className: 'w-[9%]',
+      className: 'min-w-[110px]',
       render: (module) => (
         <RowActions
           disabled={savingId === module.module_key}
@@ -363,7 +372,7 @@ export function CatalogPage() {
 
   const transactionColumns: TableColumn<WalletTransaction>[] = [
     { header: 'Usuário', render: (item) => userNameById.get(item.user_id) ?? item.user_id.slice(0, 8) },
-    { header: 'Tipo', render: (item) => item.kind },
+    { header: 'Tipo', render: (item) => formatWalletTransactionKind(item.kind) },
     { header: 'Valor', render: (item) => formatCurrency(item.amount_cents) },
     { header: 'Descrição', render: (item) => item.description ?? '-' },
     { header: 'Data', render: (item) => <span className="whitespace-nowrap">{formatDateTime(item.created_at)}</span> },
@@ -379,14 +388,6 @@ export function CatalogPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={availableModules.length === 0}
-            onClick={startCreate}
-            className="rounded-md bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {availableModules.length === 0 ? 'Todos os módulos estão cadastrados' : 'Adicionar módulo'}
-          </button>
           <button
             type="button"
             disabled={syncing}
@@ -406,12 +407,34 @@ export function CatalogPage() {
       ) : (
         <>
           <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-white">Módulos de consulta</h2>
-            <Table columns={moduleColumns} rows={modules} rowKey={(module) => module.module_key} fit />
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-white">Módulos de consulta</h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  Adicione módulos já integrados aos provedores configurados. Novos provedores precisam ser integrados primeiro.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={availableModules.length === 0}
+                onClick={startCreate}
+                title={availableModules.length === 0 ? 'Todos os módulos integrados já estão cadastrados.' : undefined}
+                className="shrink-0 rounded-md bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Adicionar módulo
+              </button>
+            </div>
+            {availableModules.length === 0 && (
+              <p className="text-xs text-slate-500">Todos os módulos integrados já estão cadastrados.</p>
+            )}
+            <Table columns={moduleColumns} rows={modules} rowKey={(module) => module.module_key} />
           </section>
           <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-white">Movimentações da carteira</h2>
-            <Table columns={transactionColumns} rows={transactions} rowKey={(item) => item.id} />
+            <div>
+              <h2 className="text-lg font-semibold text-white">Movimentações da carteira</h2>
+              <p className="mt-1 text-sm text-slate-400">Exibindo as 100 movimentações mais recentes.</p>
+            </div>
+            <Table columns={transactionColumns} rows={transactions} rowKey={(item) => item.id} empty="Nenhuma movimentação encontrada." />
           </section>
         </>
       )}

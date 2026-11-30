@@ -9,6 +9,7 @@ import { activeModules, isAsyncQuery, publicQueryFor, type ActiveModule } from '
 import { formatMoney, packagePaymentSummary, priceTable, resolvePrice, WELCOME_BONUS_CENTS } from '../_shared/pricing.ts';
 import { PermissionError, runQuery, validateQueryInputField } from '../_shared/queries.ts';
 import { createStore } from '../_shared/store.ts';
+import { getApiBrasilPdfUrl, omitPdfLinks } from '../_shared/telegram-documents.ts';
 import { findWalletUserByTelegram, resolveOrCreateWalletUser } from '../_shared/telegram-users.ts';
 import type { Row } from '../_shared/types.ts';
 import { getWalletBalance, grantWelcomeBonus, InsufficientBalanceError, walletHistory } from '../_shared/wallet.ts';
@@ -18,6 +19,22 @@ validateRuntime();
 
 const store = createStore();
 const bot = new Bot(config.telegram.token || 'invalid-token');
+
+bot.use(async (ctx, next) => {
+  if (ctx.chat?.type === 'private') {
+    await next();
+    return;
+  }
+  if (ctx.message) {
+    await ctx.reply('Para proteger seus dados, use o bot em uma conversa privada.');
+    return;
+  }
+  if (ctx.callbackQuery) {
+    await ctx.answerCallbackQuery({ text: 'Abra uma conversa privada com o bot.' });
+    return;
+  }
+  await next();
+});
 
 function kbHomeReply(): Keyboard {
   return new Keyboard()
@@ -888,7 +905,8 @@ function formatCpfCnpjDetails(row: Row): string {
   if (row.document) {
     lines.push(`Documento consultado: ${displayValue(row.document)}`);
   }
-  const data = formatProviderData(row.data);
+  const providerData = row.provider === 'apibrasil' ? omitPdfLinks(row.data) : row.data;
+  const data = formatProviderData(providerData);
   lines.push('', '── Resultado ──', ...(data.length > 0 ? data : ['Sem dados para exibir.']));
   return lines.join('\n');
 }
@@ -1028,14 +1046,35 @@ async function executeAndReply(ctx: ReplyContext, input: QueryInput): Promise<vo
     },
   });
   if (query.status !== 'completed') {
-    await ctx.reply(`Consulta falhou: ${query.error || 'erro desconhecido'}. O valor reservado foi estornado.`, { reply_markup: await kbMain() });
+    const refundStatus = Number(query.charged_cents ?? 0) === 0
+      ? 'O valor reservado foi estornado.'
+      : 'O estorno não foi confirmado; o suporte foi notificado. Não tente novamente antes da regularização.';
+    await ctx.reply(`Consulta falhou: ${query.error || 'erro desconhecido'}. ${refundStatus}`, { reply_markup: await kbMain() });
     return;
   }
   const result = await store.selectById('query_results', query.id, 'query_id');
   const normalized: Row = (result?.normalized_json as Row) ?? {};
+  const fileUrl = getApiBrasilPdfUrl(normalized);
+  let details = formatDetails(normalized);
+  if (fileUrl) {
+    const data = asRow(normalized.data);
+    const plate = typeof data.placa === 'string' ? ` • Placa ${data.placa}` : '';
+    const moduleLabel = String(normalized.module_label ?? 'consulta');
+    const caption = normalized.module_key === 'documento-crlv-ba'
+      ? `CRLV da Bahia${plate}`
+      : `Documento PDF • ${moduleLabel}`;
+    try {
+      await ctx.replyWithDocument(fileUrl, { caption });
+    } catch (error) {
+      console.error('Falha ao enviar PDF pelo Telegram', { queryId: query.id, error });
+      await ctx.reply(`Não foi possível anexar o PDF. Baixe o documento pelo link seguro da APIBrasil:\n${fileUrl}`);
+    }
+  } else if (normalized.module_key === 'documento-crlv-ba') {
+    details += '\n\nO provedor não retornou o arquivo PDF do CRLV.';
+  }
   const balance = await getWalletBalance(store, String(user.id));
   const pages = paginateText(
-    `${formatDetails(normalized)}\n\nCobrança: ${formatMoney(Number(query.charged_cents ?? 0))}\nSaldo: ${formatMoney(balance)}.`,
+    `${details}\n\nCobrança: ${formatMoney(Number(query.charged_cents ?? 0))}\nSaldo: ${formatMoney(balance)}.`,
   );
   for (let index = 0; index < pages.length; index += 1) {
     const header = pages.length > 1 ? `Resposta ${index + 1}/${pages.length}\n\n` : '';

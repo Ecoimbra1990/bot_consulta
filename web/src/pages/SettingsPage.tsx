@@ -36,29 +36,35 @@ export function SettingsPage() {
       setLoading(true);
       setError(null);
 
-      const { data, error: loadError } = await supabase.from('app_settings').select('*').eq('id', 'main').maybeSingle();
+      try {
+        const { data, error: loadError } = await supabase.from('app_settings').select('*').eq('id', 'main').maybeSingle();
+        if (!active) {
+          return;
+        }
 
-      if (!active) {
-        return;
+        if (loadError) {
+          setError(getErrorMessage(loadError));
+        } else if (!data) {
+          setError('Configurações não encontradas.');
+        } else {
+          const settings = data as AppSettings;
+          setForm({
+            query_cache_ttl_seconds: String(settings.query_cache_ttl_seconds),
+            raw_retention_days: String(settings.raw_retention_days),
+            queries_per_minute: String(settings.queries_per_minute),
+            consent_version: settings.consent_version,
+          });
+          setUpdatedAt(settings.updated_at);
+        }
+      } catch (loadError) {
+        if (active) {
+          setError(getErrorMessage(loadError));
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
       }
-
-      if (loadError) {
-        setError(getErrorMessage(loadError));
-      } else if (!data) {
-        setError('Configurações não encontradas.');
-      } else {
-        const settings = data as AppSettings;
-
-        setForm({
-          query_cache_ttl_seconds: String(settings.query_cache_ttl_seconds),
-          raw_retention_days: String(settings.raw_retention_days),
-          queries_per_minute: String(settings.queries_per_minute),
-          consent_version: settings.consent_version,
-        });
-        setUpdatedAt(settings.updated_at);
-      }
-
-      setLoading(false);
     }
 
     void load();
@@ -108,20 +114,24 @@ export function SettingsPage() {
         <section className="max-w-2xl rounded-lg border border-slate-800 bg-slate-900 p-5">
           <form className="space-y-4" onSubmit={handleSubmit}>
             <div>
-              <label className={labelClass} htmlFor="cache-ttl">TTL do cache (segundos)</label>
+              <label className={labelClass} htmlFor="cache-ttl">Validade do cache (segundos)</label>
               <input id="cache-ttl" type="number" min="0" required className={inputClass} value={form.query_cache_ttl_seconds} onChange={(event) => setField('query_cache_ttl_seconds', event.target.value)} />
+              <p className="mt-1 text-xs text-slate-400">Por quanto tempo consultas iguais podem reaproveitar um resultado.</p>
             </div>
             <div>
               <label className={labelClass} htmlFor="retention-days">Retenção de dados brutos (dias)</label>
               <input id="retention-days" type="number" min="0" required className={inputClass} value={form.raw_retention_days} onChange={(event) => setField('raw_retention_days', event.target.value)} />
+              <p className="mt-1 text-xs text-slate-400">Após esse prazo, os dados brutos são removidos; o histórico resumido permanece.</p>
             </div>
             <div>
               <label className={labelClass} htmlFor="rate-limit">Consultas por minuto</label>
               <input id="rate-limit" type="number" min="1" required className={inputClass} value={form.queries_per_minute} onChange={(event) => setField('queries_per_minute', event.target.value)} />
+              <p className="mt-1 text-xs text-slate-400">Limite aplicado para controlar o volume de consultas.</p>
             </div>
             <div>
               <label className={labelClass} htmlFor="consent-version">Versão do consentimento</label>
               <input id="consent-version" required className={inputClass} value={form.consent_version} onChange={(event) => setField('consent_version', event.target.value)} />
+              <p className="mt-1 text-xs text-slate-400">Alterar esta versão fará os usuários aceitarem os termos novamente.</p>
             </div>
 
             {error && <p className="rounded-md bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</p>}

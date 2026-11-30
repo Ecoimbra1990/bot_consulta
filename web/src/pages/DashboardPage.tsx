@@ -5,6 +5,7 @@ import { Table, type TableColumn } from '../components/Table';
 import { getErrorMessage, invokeAdmin } from '../lib/api';
 import { formNumber, formText, toFormText, type CrudValue, type CrudValues } from '../lib/crud';
 import { formatCurrency, formatDateTime } from '../lib/format';
+import { formatProviderName, formatQueryEntity, formatQueryKeyType, formatQueryStatus } from '../lib/admin-labels';
 import { queryFields } from '../lib/query-fields';
 import { supabase } from '../lib/supabase';
 import type { Query } from '../types';
@@ -36,30 +37,33 @@ export function DashboardPage() {
     setLoading(true);
     setError(null);
 
-    const [usersResult, subscriptionsResult, queriesResult, paymentsResult, lastQueriesResult] = await Promise.all([
-      supabase.from('users').select('*', { count: 'exact', head: true }),
-      supabase.from('subscriptions').select('*', { count: 'exact', head: true }).eq('status', 'active'),
-      supabase.from('queries').select('*', { count: 'exact', head: true }),
-      supabase.from('payments').select('*', { count: 'exact', head: true }),
-      supabase.from('queries').select('*').order('created_at', { ascending: false }).limit(20),
-    ]);
+    try {
+      const [usersResult, subscriptionsResult, queriesResult, paymentsResult, lastQueriesResult] = await Promise.all([
+        supabase.from('users').select('*', { count: 'exact', head: true }),
+        supabase.from('subscriptions').select('*', { count: 'exact', head: true }).eq('status', 'active'),
+        supabase.from('queries').select('*', { count: 'exact', head: true }),
+        supabase.from('payments').select('*', { count: 'exact', head: true }),
+        supabase.from('queries').select('*').order('created_at', { ascending: false }).limit(20),
+      ]);
 
-    const failed = [usersResult.error, subscriptionsResult.error, queriesResult.error, paymentsResult.error, lastQueriesResult.error].find(Boolean);
+      const failed = [usersResult.error, subscriptionsResult.error, queriesResult.error, paymentsResult.error, lastQueriesResult.error].find(Boolean);
+      if (failed) {
+        setError(getErrorMessage(failed));
+        return;
+      }
 
-    if (failed) {
-      setError(getErrorMessage(failed));
+      setStats({
+        users: usersResult.count ?? 0,
+        subscriptions: subscriptionsResult.count ?? 0,
+        queries: queriesResult.count ?? 0,
+        payments: paymentsResult.count ?? 0,
+      });
+      setQueries((lastQueriesResult.data ?? []) as Query[]);
+    } catch (loadError) {
+      setError(getErrorMessage(loadError));
+    } finally {
       setLoading(false);
-      return;
     }
-
-    setStats({
-      users: usersResult.count ?? 0,
-      subscriptions: subscriptionsResult.count ?? 0,
-      queries: queriesResult.count ?? 0,
-      payments: paymentsResult.count ?? 0,
-    });
-    setQueries((lastQueriesResult.data ?? []) as Query[]);
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -135,11 +139,11 @@ export function DashboardPage() {
       header: 'ID',
       render: (query) => <span className="font-mono text-xs text-slate-400">{query.id.slice(0, 8)}</span>,
     },
-    { header: 'Entidade', render: (query) => query.entity },
-    { header: 'Chave', render: (query) => <span className="font-mono">{query.key_masked}</span> },
-    { header: 'Tipo', render: (query) => query.key_type },
-    { header: 'Status', render: (query) => query.status },
-    { header: 'Provedor', render: (query) => query.provider ?? '-' },
+    { header: 'Entidade', render: (query) => formatQueryEntity(query.entity) },
+    { header: 'Chave', render: (query) => <span className="font-mono">{query.key_masked ?? '-'}</span> },
+    { header: 'Tipo', render: (query) => formatQueryKeyType(query.key_type) },
+    { header: 'Status', render: (query) => formatQueryStatus(query.status) },
+    { header: 'Provedor', render: (query) => formatProviderName(query.provider) },
     { header: 'Custo', render: (query) => formatCurrency(query.cost_cents) },
     {
       header: 'Criado em',
@@ -184,7 +188,16 @@ export function DashboardPage() {
 
       <section className="space-y-4">
         <h2 className="text-lg font-semibold text-white">Últimas consultas</h2>
-        <Table columns={columns} rows={queries} rowKey={(query) => query.id} />
+        {loading ? (
+          <p className="text-sm text-slate-400">Carregando consultas...</p>
+        ) : (
+          <Table
+            columns={columns}
+            rows={queries}
+            rowKey={(query) => query.id}
+            empty="Nenhuma consulta realizada até o momento."
+          />
+        )}
       </section>
 
       {editing && (

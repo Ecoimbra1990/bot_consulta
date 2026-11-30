@@ -4,7 +4,7 @@ import { RowActions } from '../components/RowActions';
 import { Table, type TableColumn } from '../components/Table';
 import { getErrorMessage, invokeAdmin } from '../lib/api';
 import { formNumber, formText, toFormText, type CrudValue, type CrudValues } from '../lib/crud';
-import { formatCurrency, formatDateTime } from '../lib/format';
+import { formatCurrency, formatDateTime, parseCurrencyCents } from '../lib/format';
 import { supabase } from '../lib/supabase';
 import type { TelegramLink, User } from '../types';
 
@@ -35,7 +35,12 @@ const userFields: CrudField[] = [
   { name: 'name', label: 'Nome' },
   { name: 'telegram_id', label: 'Telegram ID', type: 'number' },
   { name: 'email', label: 'E-mail' },
-  { name: 'wallet_balance_cents', label: 'Saldo (centavos)', type: 'number' },
+  {
+    name: 'wallet_balance_cents',
+    label: 'Saldo da carteira (centavos)',
+    type: 'number',
+    description: 'Informe em centavos: R$ 1,00 = 100 centavos.',
+  },
   {
     name: 'role',
     label: 'Perfil',
@@ -76,26 +81,30 @@ export function UsersPage() {
     setLoading(true);
     setLoadError(null);
 
-    const from = page * PAGE_SIZE;
-    const [usersResult, linksResult] = await Promise.all([
-      supabase
-        .from('users')
-        .select('*', { count: 'exact' })
-        .order('created_at', { ascending: false })
-        .range(from, from + PAGE_SIZE - 1),
-      supabase.from('user_telegram_accounts').select('*').limit(500),
-    ]);
+    try {
+      const from = page * PAGE_SIZE;
+      const [usersResult, linksResult] = await Promise.all([
+        supabase
+          .from('users')
+          .select('*', { count: 'exact' })
+          .order('created_at', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1),
+        supabase.from('user_telegram_accounts').select('*').limit(500),
+      ]);
 
-    const failed = usersResult.error ?? linksResult.error;
-    if (failed) {
-      setLoadError(getErrorMessage(failed));
-    } else {
-      setUsers((usersResult.data ?? []) as User[]);
-      setLinks((linksResult.data ?? []) as TelegramLink[]);
-      setCount(usersResult.count ?? 0);
+      const failed = usersResult.error ?? linksResult.error;
+      if (failed) {
+        setLoadError(getErrorMessage(failed));
+      } else {
+        setUsers((usersResult.data ?? []) as User[]);
+        setLinks((linksResult.data ?? []) as TelegramLink[]);
+        setCount(usersResult.count ?? 0);
+      }
+    } catch (error) {
+      setLoadError(getErrorMessage(error));
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   }, [page]);
 
   useEffect(() => {
@@ -155,20 +164,20 @@ export function UsersPage() {
   }
 
   async function handleAdjust(user: User) {
-    const raw = window.prompt('Valor em centavos (use negativo para debitar):');
+    const raw = window.prompt('Valor em reais (ex.: 10,50; use negativo para debitar):');
     if (raw === null) {
       return;
     }
-    const amount = Number(raw);
-    if (!Number.isFinite(amount) || amount === 0) {
-      setActionError('Valor inválido');
+    const amountCents = parseCurrencyCents(raw);
+    if (amountCents === null || amountCents === 0) {
+      setActionError('Informe um valor válido em reais, por exemplo 10,50.');
       return;
     }
     setActionError(null);
     try {
       await invokeAdmin('wallet.adjust', {
         user_id: user.id,
-        amount_cents: Math.round(amount),
+        amount_cents: amountCents,
         description: 'Ajuste via painel administrativo',
       });
       await load();
@@ -266,7 +275,7 @@ export function UsersPage() {
       ),
     },
     { header: 'Telegram', render: (user) => user.telegram_id ?? '-' },
-    { header: 'Vinculados', render: (user) => links.filter((link) => link.user_id === user.id).length },
+    { header: 'Contas Telegram', render: (user) => links.filter((link) => link.user_id === user.id).length },
     { header: 'Saldo', render: (user) => formatCurrency(user.wallet_balance_cents ?? 0) },
     {
       header: 'Perfil',
@@ -314,7 +323,7 @@ export function UsersPage() {
             onClick={() => void handleLink(user)}
             className="rounded-md bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-600 disabled:opacity-50"
           >
-            Vincular TG
+            Vincular Telegram
           </button>
           <RowActions
             disabled={savingId === user.id || deletingId === user.id}
@@ -332,7 +341,9 @@ export function UsersPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-white">Usuários</h1>
-        <p className="mt-1 text-sm text-slate-400">Cadastros e situação dos usuários</p>
+        <p className="mt-1 text-sm text-slate-400">
+          Cadastros e situação dos usuários. “Pendente” não bloqueia o bot; consultas exigem consentimento, conta desbloqueada e saldo suficiente.
+        </p>
       </div>
 
       <section className="rounded-lg border border-slate-800 bg-slate-900 p-5">

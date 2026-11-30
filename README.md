@@ -41,7 +41,7 @@ Senhas bcrypt não são importáveis: recrie o usuário admin pelo Auth Admin AP
 ### Supabase
 
 1. `supabase link --project-ref SEU_PROJECT_REF` e `supabase db push`.
-2. Configure os segredos com `supabase secrets set NOME=valor` para as variáveis de runtime do `.env.example`, incluindo `CPF_CNPJ_API_TOKEN`, `APIBRASIL_TOKEN` e `ALLOWED_ORIGINS` para o domínio do painel.
+2. Configure os segredos com `supabase secrets set NOME=valor` para as variáveis de runtime do `.env.example`, incluindo `APP_ENV=production`, `SECRET_KEY`, `ENCRYPTION_KEYS` (ou `FERNET_KEY`), os tokens dos provedores, `MERCADOPAGO_PAYER_EMAIL`, `CRON_SECRET` e `ALLOWED_ORIGINS` para o domínio do painel. `APP_ENV=dev` só é aceito com Supabase local; em produção, a inicialização do webhook falha se faltarem segredos obrigatórios.
 3. Registre `project_url` e `cron_secret_key` no Vault para o pg_cron.
 4. Faça deploy das funções:
    - `supabase functions deploy health`
@@ -68,7 +68,7 @@ Se o projeto for Cloudflare Pages clássico, mantenha apenas build/output (`dist
 ## Webhooks
 
 - Telegram: aponte para a URL de `telegram-webhook` e configure o header `X-Telegram-Bot-Api-Secret-Token` com `TELEGRAM_WEBHOOK_SECRET`.
-- Mercado Pago: aponte para a URL de `mercadopago-webhook` e configure `MERCADOPAGO_WEBHOOK_SECRET` para validar `x-signature`.
+- Mercado Pago: aponte para a URL de `mercadopago-webhook` e configure `MERCADOPAGO_WEBHOOK_SECRET` para validar `x-signature`. O webhook confirma valor e moeda contra o checkout antes de creditar; eventos de estorno recuperam créditos disponíveis e bloqueiam a conta se houver saldo a recuperar.
 
 ## Consultas disponíveis
 
@@ -88,7 +88,7 @@ O Telegram coleta os campos de cada consulta em etapas, valida-os e armazena tem
 
 ## LGPD
 
-Consentimento versionado é exigido no `/start`; `/meusdados` exporta os dados do titular e `/excluirmeusdados` abre uma solicitação revisada no painel. Consultas com dados pessoais só podem ser feitas no chat privado do bot. O cache de resultados é isolado por usuário e os resultados crus são removidos após `RAW_RETENTION_DAYS`, preservando auditoria e registros financeiros. Valide a base legal e a política de privacidade juridicamente antes de produção.
+Consentimento versionado é exigido no `/start`; `/meusdados` exporta os dados paginados do titular e `/excluirmeusdados` abre uma solicitação revisada no painel. A aprovação bloqueia o acesso, remove a conta Auth e os vínculos/sessões do Telegram, limpa cache e resultados, anonimiza consultas e remove dados pessoais de pagamentos. Registros financeiros necessários à auditoria são preservados. Consultas com dados pessoais só podem ser feitas no chat privado do bot. O cache de resultados é isolado por usuário e os resultados crus são removidos após `RAW_RETENTION_DAYS`. Valide a base legal e a política de privacidade juridicamente antes de produção.
 
 ## Testes
 

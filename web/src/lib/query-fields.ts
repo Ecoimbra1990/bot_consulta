@@ -24,8 +24,8 @@ export const queryFields: CrudField[] = [
       { value: 'failed', label: 'Falhou' },
     ],
   },
-  { name: 'cost_cents', label: 'Custo (centavos)', type: 'number' },
-  { name: 'charged_cents', label: 'Cobrado (centavos)', type: 'number' },
+  { name: 'cost_cents', label: 'Custo (centavos)', type: 'number', description: 'R$ 1,00 = 100 centavos.' },
+  { name: 'charged_cents', label: 'Cobrado (centavos)', type: 'number', description: 'R$ 1,00 = 100 centavos.' },
   { name: 'module_key', label: 'Módulo' },
   { name: 'error', label: 'Erro' },
 ];

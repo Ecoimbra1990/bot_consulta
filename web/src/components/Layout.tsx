@@ -5,10 +5,10 @@ const links = [
   { to: '/admin', label: 'Dashboard' },
   { to: '/admin/users', label: 'Usuários' },
   { to: '/admin/catalog', label: 'Catálogo e carteira' },
-  { to: '/admin/subscriptions', label: 'Pacotes' },
+  { to: '/admin/subscriptions', label: 'Pacotes e assinaturas' },
   { to: '/admin/payments', label: 'Pagamentos' },
   { to: '/admin/queries', label: 'Consultas' },
-  { to: '/admin/dsr', label: 'DSR' },
+  { to: '/admin/dsr', label: 'Pedidos LGPD' },
   { to: '/admin/settings', label: 'Configurações' },
 ];
 

@@ -5,6 +5,11 @@ import { Table, type TableColumn } from '../components/Table';
 import { getErrorMessage, invokeAdmin } from '../lib/api';
 import { formBool, formNumber, formText, toFormBool, toFormDateTime, toFormText, type CrudValue, type CrudValues } from '../lib/crud';
 import { formatCurrency, formatDateTime } from '../lib/format';
+import {
+  formatPlanKind,
+  formatSubscriptionSource,
+  formatSubscriptionStatus,
+} from '../lib/admin-labels';
 import { supabase } from '../lib/supabase';
 import type { Plan, Subscription, User } from '../types';
 
@@ -60,8 +65,18 @@ const subscriptionFields: CrudField[] = [
 
 const planFields: CrudField[] = [
   { name: 'name', label: 'Nome' },
-  { name: 'price_cents', label: 'Preço (centavos)', type: 'number' },
-  { name: 'credit_cents', label: 'Créditos (centavos)', type: 'number' },
+  {
+    name: 'price_cents',
+    label: 'Valor pago (centavos)',
+    type: 'number',
+    description: 'Informe em centavos: R$ 1,00 = 100 centavos.',
+  },
+  {
+    name: 'credit_cents',
+    label: 'Crédito total (centavos)',
+    type: 'number',
+    description: 'Saldo creditado após o pagamento, incluindo eventual bônus.',
+  },
   { name: 'period_days', label: 'Duração (dias)', type: 'number' },
   { name: 'queries_per_day', label: 'Consultas por dia', type: 'number' },
   {
@@ -98,23 +113,26 @@ export function SubscriptionsPage() {
     setLoading(true);
     setLoadError(null);
 
-    const [subscriptionsResult, usersResult, plansResult] = await Promise.all([
-      supabase.from('subscriptions').select('*').order('created_at', { ascending: false }).limit(200),
-      supabase.from('users').select('id,name,email'),
-      supabase.from('plans').select('*').order('name', { ascending: true }),
-    ]);
+    try {
+      const [subscriptionsResult, usersResult, plansResult] = await Promise.all([
+        supabase.from('subscriptions').select('*').order('created_at', { ascending: false }).limit(200),
+        supabase.from('users').select('id,name,email'),
+        supabase.from('plans').select('*').order('name', { ascending: true }),
+      ]);
 
-    const failed = [subscriptionsResult.error, usersResult.error, plansResult.error].find(Boolean);
-
-    if (failed) {
-      setLoadError(getErrorMessage(failed));
-    } else {
-      setSubscriptions((subscriptionsResult.data ?? []) as Subscription[]);
-      setUsers((usersResult.data ?? []) as UserSummary[]);
-      setPlans((plansResult.data ?? []) as Plan[]);
+      const failed = [subscriptionsResult.error, usersResult.error, plansResult.error].find(Boolean);
+      if (failed) {
+        setLoadError(getErrorMessage(failed));
+      } else {
+        setSubscriptions((subscriptionsResult.data ?? []) as Subscription[]);
+        setUsers((usersResult.data ?? []) as UserSummary[]);
+        setPlans((plansResult.data ?? []) as Plan[]);
+      }
+    } catch (loadError) {
+      setLoadError(getErrorMessage(loadError));
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -304,12 +322,12 @@ export function SubscriptionsPage() {
           ? planById.get(subscription.plan_id)?.name ?? subscription.plan_id.slice(0, 8)
           : 'Plano removido',
     },
-    { header: 'Origem', render: (subscription) => subscription.source },
+    { header: 'Origem', render: (subscription) => formatSubscriptionSource(subscription.source) },
     {
       header: 'Status',
       render: (subscription) => (
         <span className={`rounded-full px-2 py-1 text-xs ${subscription.status === 'active' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-700 text-slate-300'}`}>
-          {subscription.status}
+          {formatSubscriptionStatus(subscription.status)}
         </span>
       ),
     },
@@ -339,9 +357,16 @@ export function SubscriptionsPage() {
 
   const planColumns: TableColumn<Plan>[] = [
     { header: 'Nome', render: (plan) => <span className="font-medium text-white">{plan.name}</span> },
-    { header: 'Preço', render: (plan) => formatCurrency(plan.price_cents) },
-    { header: 'Créditos', render: (plan) => formatCurrency(plan.credit_cents ?? plan.price_cents) },
-    { header: 'Tipo', render: (plan) => plan.kind ?? 'package' },
+    { header: 'Valor pago', render: (plan) => formatCurrency(plan.price_cents) },
+    { header: 'Crédito total', render: (plan) => formatCurrency(plan.credit_cents ?? plan.price_cents) },
+    {
+      header: 'Bônus',
+      render: (plan) => {
+        const bonusCents = (plan.credit_cents ?? plan.price_cents) - plan.price_cents;
+        return bonusCents > 0 ? `+${formatCurrency(bonusCents)}` : '-';
+      },
+    },
+    { header: 'Tipo', render: (plan) => formatPlanKind(plan.kind) },
     {
       header: 'Ativo',
       render: (plan) => (
@@ -366,7 +391,9 @@ export function SubscriptionsPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-white">Pacotes e assinaturas</h1>
-        <p className="mt-1 text-sm text-slate-400">Créditos de consulta e legado de assinaturas</p>
+        <p className="mt-1 text-sm text-slate-400">
+          Gerencie pacotes de créditos e assinaturas. A lista de assinaturas exibe os 200 registros mais recentes; o bônus é a diferença entre o crédito total e o valor pago.
+        </p>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -390,7 +417,7 @@ export function SubscriptionsPage() {
                 <option value="">Selecione um plano</option>
                 {plans.map((plan) => (
                   <option key={plan.id} value={plan.id}>
-                    {plan.name} - {formatCurrency(plan.price_cents)}
+                    {plan.name} - paga {formatCurrency(plan.price_cents)}, recebe {formatCurrency(plan.credit_cents ?? plan.price_cents)}
                   </option>
                 ))}
               </select>
@@ -422,12 +449,14 @@ export function SubscriptionsPage() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className={labelClass} htmlFor="plan-price">Preço (centavos)</label>
+                <label className={labelClass} htmlFor="plan-price">Valor pago (centavos)</label>
                 <input id="plan-price" type="number" min="0" required className={inputClass} value={planForm.price_cents} onChange={(event) => setPlanField('price_cents', event.target.value)} />
+                <p className="mt-1 text-xs text-slate-400">R$ 1,00 = 100 centavos.</p>
               </div>
               <div>
-                <label className={labelClass} htmlFor="plan-credit">Créditos (centavos)</label>
+                <label className={labelClass} htmlFor="plan-credit">Crédito total (centavos)</label>
                 <input id="plan-credit" type="number" min="0" required className={inputClass} value={planForm.credit_cents} onChange={(event) => setPlanField('credit_cents', event.target.value)} />
+                <p className="mt-1 text-xs text-slate-400">O valor acima do pagamento é o bônus do pacote.</p>
               </div>
               <div>
                 <label className={labelClass} htmlFor="plan-period">Duração (dias)</label>
@@ -453,20 +482,20 @@ export function SubscriptionsPage() {
       {loadError && <p className="rounded-md bg-red-500/10 px-4 py-3 text-sm text-red-300">{loadError}</p>}
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold text-white">Pacotes e planos</h2>
+        <h2 className="text-lg font-semibold text-white">Pacotes e planos cadastrados</h2>
         {loading ? (
           <p className="text-sm text-slate-400">Carregando...</p>
         ) : (
-          <Table columns={planColumns} rows={plans} rowKey={(plan) => plan.id} />
+          <Table columns={planColumns} rows={plans} rowKey={(plan) => plan.id} empty="Nenhum pacote ou plano cadastrado." />
         )}
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold text-white">Lista de assinaturas</h2>
+        <h2 className="text-lg font-semibold text-white">Assinaturas dos usuários</h2>
         {loading ? (
           <p className="text-sm text-slate-400">Carregando...</p>
         ) : (
-          <Table columns={columns} rows={subscriptions} rowKey={(subscription) => subscription.id} />
+          <Table columns={columns} rows={subscriptions} rowKey={(subscription) => subscription.id} empty="Nenhuma assinatura encontrada." />
         )}
       </section>
 

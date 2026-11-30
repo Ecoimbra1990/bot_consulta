@@ -81,7 +81,7 @@ export interface Query {
 
 export interface DsrRequest {
   id: string;
-  user_id: string;
+  user_id: string | null;
   status: string;
   resolved_at: string | null;
   resolved_by: string | null;

@@ -6,6 +6,7 @@ export type CrudFieldType = 'text' | 'number' | 'select' | 'checkbox' | 'datetim
 export interface CrudField {
   name: string;
   label: string;
+  description?: string;
   type?: CrudFieldType;
   options?: Array<{ value: string; label: string }>;
   min?: number;
@@ -73,6 +74,7 @@ export function CrudDialog({ title, fields, values, onChange, onSubmit, onClose,
                       onChange={(event) => onChange(field.name, event.target.value)}
                     />
                   )}
+                  {field.description && <p className="mt-1 text-xs text-slate-400">{field.description}</p>}
                 </>
               )}
             </div>
