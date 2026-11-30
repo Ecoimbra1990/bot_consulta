@@ -4,7 +4,7 @@ import { logAction } from '../_shared/audit.ts';
 import { bootstrap, createPixTopup } from '../_shared/billing.ts';
 import { config, validateRuntime } from '../_shared/env.ts';
 import { acceptConsent, exportUserData, hasConsent, requestDeletion } from '../_shared/dsr.ts';
-import { activeModules, ASYNC_QUERY_PACKAGE_IDS, PUBLIC_QUERY_DEFINITIONS, publicQueryFor, type ActiveModule } from '../_shared/modules.ts';
+import { activeModules, ASYNC_QUERY_PACKAGE_IDS, publicQueryFor, type ActiveModule } from '../_shared/modules.ts';
 import { formatMoney, priceTable, resolvePrice, WELCOME_BONUS_CENTS } from '../_shared/pricing.ts';
 import { PermissionError, runQuery } from '../_shared/queries.ts';
 import { createStore } from '../_shared/store.ts';
@@ -34,8 +34,7 @@ function kbHomeReply(): Keyboard {
 async function kbMain(): Promise<InlineKeyboard> {
   const modules = await activeModules(store);
   const keyboard = new InlineKeyboard();
-  const options = modules.length > 0 ? modules : PUBLIC_QUERY_DEFINITIONS;
-  for (const option of options) {
+  for (const option of modules) {
     keyboard.text(option.label.slice(0, 55), `module:${option.moduleKey}`).row();
   }
   return keyboard
@@ -162,7 +161,7 @@ async function detectInput(text: string): Promise<Detection | null> {
     return {
       state: 'detected_cpf',
       data: { value: digits },
-      message: 'CPF detectado. Executando CPF Lookalike (#21)...',
+      message: 'CPF detectado. Iniciando consulta básica...',
     };
   }
   return null;

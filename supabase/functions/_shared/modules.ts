@@ -13,16 +13,16 @@ export interface PublicQueryDefinition {
 }
 
 export const PUBLIC_QUERY_DEFINITIONS: PublicQueryDefinition[] = [
-  { moduleKey: 'cpf-lookalike', label: 'CPF Lookalike (#21)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 21, menuOrder: 10 },
-  { moduleKey: 'cpf-h', label: 'CPF H — Relacionamentos (#14)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 14, menuOrder: 20 },
-  { moduleKey: 'cpf-programas-sociais', label: 'CPF Programas Sociais (#22)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 22, menuOrder: 30 },
-  { moduleKey: 'cpf-cns', label: 'CPF CNS (#24)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 24, menuOrder: 40 },
-  { moduleKey: 'cpf-cnh', label: 'CPF CNH (#29)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 29, menuOrder: 50 },
-  { moduleKey: 'cnpj-c', label: 'CNPJ C (#10)', entity: 'EMPRESA', keyType: 'cnpj', mode: 'full', packageId: 10, menuOrder: 60 },
-  { moduleKey: 'bin-nacional-completa', label: 'Bin Nacional Completa (#503)', entity: 'VEICULO', keyType: 'placa', mode: 'full', packageId: 503, menuOrder: 70 },
-  { moduleKey: 'leilao-plus', label: 'Leilão Plus (#513)', entity: 'VEICULO', keyType: 'placa', mode: 'full', packageId: 513, menuOrder: 80 },
-  { moduleKey: 'protestos-cartorio-nacional', label: 'Protestos em Cartório Nacional (#303)', entity: 'DOCUMENTO', keyType: 'cpf_cnpj', mode: 'full', packageId: 303, menuOrder: 90 },
-  { moduleKey: 'credito-completo-pf-cadastro-positivo', label: 'Crédito Completo PF + Cadastro Positivo (#315)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 315, menuOrder: 100 },
+  { moduleKey: 'cpf-lookalike', label: 'CPF - Consulta básica', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 21, menuOrder: 10 },
+  { moduleKey: 'cpf-h', label: 'CPF - Relacionamentos', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 14, menuOrder: 20 },
+  { moduleKey: 'cpf-programas-sociais', label: 'CPF - Programas sociais', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 22, menuOrder: 30 },
+  { moduleKey: 'cpf-cns', label: 'CPF - Cartão Nacional de Saúde (CNS)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 24, menuOrder: 40 },
+  { moduleKey: 'cpf-cnh', label: 'CPF - Carteira de Habilitação (CNH)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 29, menuOrder: 50 },
+  { moduleKey: 'cnpj-c', label: 'CNPJ - Consulta cadastral', entity: 'EMPRESA', keyType: 'cnpj', mode: 'full', packageId: 10, menuOrder: 60 },
+  { moduleKey: 'bin-nacional-completa', label: 'Veículo - Dados completos pela placa', entity: 'VEICULO', keyType: 'placa', mode: 'full', packageId: 503, menuOrder: 70 },
+  { moduleKey: 'leilao-plus', label: 'Veículo - Histórico de leilão', entity: 'VEICULO', keyType: 'placa', mode: 'full', packageId: 513, menuOrder: 80 },
+  { moduleKey: 'protestos-cartorio-nacional', label: 'CPF/CNPJ - Protestos em cartório', entity: 'DOCUMENTO', keyType: 'cpf_cnpj', mode: 'full', packageId: 303, menuOrder: 90 },
+  { moduleKey: 'credito-completo-pf-cadastro-positivo', label: 'CPF - Crédito e Cadastro Positivo', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 315, menuOrder: 100 },
 ];
 
 export const ASYNC_QUERY_PACKAGE_IDS = new Set([

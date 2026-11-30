@@ -34,7 +34,7 @@ describe('adapter CPF.CNPJ API', () => {
       normalized: {
         entity: 'PF',
         module_key: 'cpf-h',
-        module_label: 'CPF H — Relacionamentos (#14)',
+        module_label: 'CPF - Relacionamentos',
         package_id: 14,
         document: '52998224725',
         data: { nome: 'Pessoa Exemplo' },

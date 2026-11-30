@@ -17,6 +17,18 @@ describe('módulos CPF.CNPJ API', () => {
       ['protestos-cartorio-nacional', 303],
       ['credito-completo-pf-cadastro-positivo', 315],
     ]);
+    expect(PUBLIC_QUERY_DEFINITIONS.map(({ label }) => label)).toEqual([
+      'CPF - Consulta básica',
+      'CPF - Relacionamentos',
+      'CPF - Programas sociais',
+      'CPF - Cartão Nacional de Saúde (CNS)',
+      'CPF - Carteira de Habilitação (CNH)',
+      'CNPJ - Consulta cadastral',
+      'Veículo - Dados completos pela placa',
+      'Veículo - Histórico de leilão',
+      'CPF/CNPJ - Protestos em cartório',
+      'CPF - Crédito e Cadastro Positivo',
+    ]);
   });
 
   it('normaliza módulos canônicos e rejeita opções fora do escopo', () => {
