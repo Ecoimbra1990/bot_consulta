@@ -11,16 +11,16 @@ import type { ApiModule, User, WalletTransaction } from '../types';
 type ModuleForm = CrudValues & { id: string; isNew?: boolean };
 
 const publicModuleLabels: Record<string, string> = {
-  'cpf-lookalike': 'CPF Lookalike (#21)',
-  'cpf-h': 'CPF H — Relacionamentos (#14)',
-  'cpf-programas-sociais': 'CPF Programas Sociais (#22)',
-  'cpf-cns': 'CPF CNS (#24)',
-  'cpf-cnh': 'CPF CNH (#29)',
-  'cnpj-c': 'CNPJ C (#10)',
-  'bin-nacional-completa': 'Bin Nacional Completa (#503)',
-  'leilao-plus': 'Leilão Plus (#513)',
-  'protestos-cartorio-nacional': 'Protestos em Cartório Nacional (#303)',
-  'credito-completo-pf-cadastro-positivo': 'Crédito Completo PF + Cadastro Positivo (#315)',
+  'cpf-lookalike': 'CPF - Consulta básica',
+  'cpf-h': 'CPF - Relacionamentos',
+  'cpf-programas-sociais': 'CPF - Programas sociais',
+  'cpf-cns': 'CPF - Cartão Nacional de Saúde (CNS)',
+  'cpf-cnh': 'CPF - Carteira de Habilitação (CNH)',
+  'cnpj-c': 'CNPJ - Consulta cadastral',
+  'bin-nacional-completa': 'Veículo - Dados completos pela placa',
+  'leilao-plus': 'Veículo - Histórico de leilão',
+  'protestos-cartorio-nacional': 'CPF/CNPJ - Protestos em cartório',
+  'credito-completo-pf-cadastro-positivo': 'CPF - Crédito e Cadastro Positivo',
 };
 
 const publicModuleKeys = new Set(Object.keys(publicModuleLabels));
@@ -29,23 +29,32 @@ function isPublicModuleKey(moduleKey: string | undefined): boolean {
   return Boolean(moduleKey && publicModuleKeys.has(moduleKey));
 }
 
-const entityLabels: Record<string, string> = {
-  PF: 'Pessoa física',
-  EMPRESA: 'Pessoa jurídica',
-  VEICULO: 'Veículo',
-  DOCUMENTO: 'CPF ou CNPJ',
-};
-
-const sourceLabels: Record<string, string> = {
-  cpfcnpj: 'CPF.CNPJ API',
-};
-
 function moduleFields(isNew: boolean): CrudField[] {
   return [
     ...(isNew ? [{ name: 'module_key', label: 'Chave do módulo (ex.: cpf-score)' }] : []),
-    { name: 'cost_cents', label: 'Custo base em centavos (opcional)', type: 'number' },
+    { name: 'cost_cents', label: 'Custo da API (centavos)', type: 'number', min: 0, step: 1, required: true },
+    {
+      name: 'margin_percent',
+      label: 'Margem bruta sobre a cobrança (%)',
+      type: 'number',
+      min: 0.01,
+      max: 99.99,
+      step: 0.01,
+      required: true,
+    },
     { name: 'active', label: 'Disponível no Telegram', type: 'checkbox' },
   ];
+}
+
+function calculatedPrice(module: ApiModule): { priceCents: number; profitCents: number } | null {
+  const costCents = Number(module.cost_cents);
+  const marginPercent = Number(module.margin_percent);
+  if (!Number.isFinite(costCents) || costCents <= 0 || !Number.isFinite(marginPercent) || marginPercent <= 0 || marginPercent >= 100) {
+    return null;
+  }
+  const marginBasisPoints = Math.round(marginPercent * 100);
+  const priceCents = Math.max(costCents + 1, Math.round((costCents * 10_000) / (10_000 - marginBasisPoints)));
+  return { priceCents, profitCents: priceCents - costCents };
 }
 
 type UserSummary = Pick<User, 'id' | 'name' | 'email'>;
@@ -93,6 +102,7 @@ export function CatalogPage() {
       module_key: '',
       source: 'cpfcnpj',
       cost_cents: '',
+      margin_percent: '50',
       active: true,
     });
   }
@@ -104,6 +114,7 @@ export function CatalogPage() {
       id: module.module_key,
       isNew: false,
       cost_cents: toFormText(module.cost_cents),
+      margin_percent: toFormText(module.margin_percent),
       active: toFormBool(module.active),
     });
   }
@@ -117,12 +128,23 @@ export function CatalogPage() {
     if (!editing) {
       return;
     }
+    const costCents = formNumber(editing, 'cost_cents');
+    const marginPercent = formNumber(editing, 'margin_percent');
+    if (costCents === null || costCents < 0) {
+      setError('Informe o custo da API em centavos.');
+      return;
+    }
+    if (marginPercent === null || marginPercent <= 0 || marginPercent >= 100) {
+      setError('A margem bruta deve ser maior que 0% e menor que 100%.');
+      return;
+    }
     setSavingId(editing.id || formText(editing, 'module_key'));
     setError(null);
     setNotice(null);
     const payload = {
       module_key: formText(editing, 'module_key') || editing.id,
-      cost_cents: formNumber(editing, 'cost_cents') ?? 0,
+      cost_cents: costCents,
+      margin_percent: marginPercent,
       active: formBool(editing, 'active'),
     };
     try {
@@ -172,52 +194,55 @@ export function CatalogPage() {
   const moduleColumns: TableColumn<ApiModule>[] = [
     {
       header: 'Módulo',
-      className: 'w-[14%]',
+      className: 'w-[23%]',
       render: (module) => (
         <div className="min-w-0">
           <div className="break-words font-medium text-white">
             {isPublicModuleKey(module.module_key) ? publicModuleLabels[module.module_key!] : module.label ?? module.module_key}
           </div>
-          <div className="break-all font-mono text-[10px] text-slate-400">{module.module_key}</div>
+          <div className="text-[10px] text-slate-400">Pacote #{module.service_name ?? module.module_key}</div>
         </div>
       ),
     },
     {
-      header: 'Consulta',
-      className: 'w-[11%]',
-      render: (module) => (
-        <div>
-          <div>{entityLabels[module.entity ?? ''] ?? 'Indisponível'}</div>
-          <div className="text-slate-400">
-            {module.key_type ?? '-'} · {isPublicModuleKey(module.module_key) ? 'Completa' : 'Indisponível'}
-          </div>
-        </div>
-      ),
+      header: 'Custo API',
+      className: 'w-[10%] whitespace-nowrap',
+      render: (module) => formatCurrency(module.cost_cents),
     },
     {
-      header: 'Provedor',
-      className: 'w-[9%]',
-      render: (module) => sourceLabels[module.source ?? ''] ?? module.source ?? '-',
+      header: 'Margem bruta',
+      className: 'w-[10%] whitespace-nowrap',
+      render: (module) => {
+        const margin = Number(module.margin_percent);
+        return Number.isFinite(margin)
+          ? `${margin.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
+          : '-';
+      },
     },
     {
-      header: 'Pacote API',
-      className: 'w-[12%] break-all',
-      render: (module) => module.service_name ?? module.endpoint ?? '-',
+      header: 'Sugestão cobrança',
+      className: 'w-[13%] whitespace-nowrap',
+      render: (module) => {
+        const price = calculatedPrice(module);
+        return price ? formatCurrency(price.priceCents) : '-';
+      },
     },
     {
-      header: 'Endpoint',
-      className: 'w-[12%] break-all font-mono text-[10px]',
-      render: (module) => module.endpoint ?? '-',
+      header: 'Lucro bruto',
+      className: 'w-[13%] whitespace-nowrap',
+      render: (module) => {
+        const price = calculatedPrice(module);
+        return price ? `+${formatCurrency(price.profitCents)}` : '-';
+      },
     },
-    { header: 'Custo', className: 'w-[6%] whitespace-nowrap', render: (module) => formatCurrency(module.cost_cents) },
     {
       header: 'Saldo do pacote',
-      className: 'w-[6%] whitespace-nowrap',
+      className: 'w-[9%] whitespace-nowrap',
       render: (module) => module.provider_balance ?? '-',
     },
     {
       header: 'Telegram',
-      className: 'w-[7%]',
+      className: 'w-[8%]',
       render: (module) => {
         if (!isPublicModuleKey(module.module_key)) {
           return 'Indisponível';
@@ -232,7 +257,7 @@ export function CatalogPage() {
     },
     {
       header: 'Ações',
-      className: 'w-[15%]',
+      className: 'w-[14%]',
       render: (module) => (
         <RowActions
           disabled={savingId === module.module_key}
@@ -256,7 +281,9 @@ export function CatalogPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-white">Catálogo e carteira</h1>
-          <p className="mt-1 text-sm text-slate-400">Pacotes CPF.CNPJ API disponíveis no Telegram, saldos e movimentações de créditos</p>
+          <p className="mt-1 text-sm text-slate-400">
+            Pacotes CPF.CNPJ API, custos, margens por módulo e movimentações de créditos. O preço sugerido usa lucro bruto ÷ cobrança e arredonda para centavos.
+          </p>
         </div>
         <div className="flex gap-2">
           <button

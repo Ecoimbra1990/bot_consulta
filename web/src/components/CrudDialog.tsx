@@ -8,6 +8,10 @@ export interface CrudField {
   label: string;
   type?: CrudFieldType;
   options?: Array<{ value: string; label: string }>;
+  min?: number;
+  max?: number;
+  step?: number;
+  required?: boolean;
 }
 
 interface CrudDialogProps {
@@ -61,6 +65,10 @@ export function CrudDialog({ title, fields, values, onChange, onSubmit, onClose,
                       type={field.type ?? 'text'}
                       className={inputClass}
                       value={toValue(values[field.name])}
+                      min={field.min}
+                      max={field.max}
+                      step={field.step}
+                      required={field.required}
                       onChange={(event) => onChange(field.name, event.target.value)}
                     />
                   )}

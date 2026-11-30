@@ -74,6 +74,43 @@ describe('módulos CPF.CNPJ API', () => {
     await expect(resolvePrice(store, 'PF', 'cpf', 'full', 'cnpj-c')).rejects.toThrow('Consulta não disponível');
   });
 
+  it('aplica custos e margens individualizados para os dez módulos atuais', async () => {
+    const store = new MemoryStore();
+    const expected = [
+      ['cpf-programas-sociais', 17, 66, 50],
+      ['cpf-h', 23, 61.67, 60],
+      ['cpf-cns', 24, 60, 60],
+      ['cpf-lookalike', 27, 61.43, 70],
+      ['cnpj-c', 36, 60, 90],
+      ['cpf-cnh', 50, 58.33, 120],
+      ['bin-nacional-completa', 290, 40.82, 490],
+      ['protestos-cartorio-nacional', 450, 40, 750],
+      ['credito-completo-pf-cadastro-positivo', 1390, 30.15, 1990],
+      ['leilao-plus', 2390, 27.36, 3290],
+    ] as const;
+
+    for (const [moduleKey, costCents, marginPercent, expectedPriceCents] of expected) {
+      await store.insert('api_modules', normalizeModuleInput({
+        module_key: moduleKey,
+        cost_cents: costCents,
+        margin_percent: marginPercent,
+      }));
+      const definition = PUBLIC_QUERY_DEFINITIONS.find((item) => item.moduleKey === moduleKey)!;
+      const price = await resolvePrice(store, definition.entity, definition.keyType, definition.mode, moduleKey);
+      expect(price).toMatchObject({ costCents, priceCents: expectedPriceCents });
+    }
+  });
+
+  it('rejeita margens fora do intervalo válido', () => {
+    expect(() => normalizeModuleInput({ module_key: 'cpf-h', cost_cents: 23, margin_percent: 0 })).toThrow('Margem de lucro');
+    expect(() => normalizeModuleInput({ module_key: 'cpf-h', cost_cents: 23, margin_percent: 100 })).toThrow('Margem de lucro');
+    expect(() => normalizeModuleInput({ module_key: 'cpf-h', cost_cents: 23, margin_percent: 99.999 })).toThrow('Margem de lucro');
+  });
+
+  it('exige o custo da API em centavos inteiros', () => {
+    expect(() => normalizeModuleInput({ module_key: 'cpf-h', cost_cents: 23.5 })).toThrow('Custo em centavos inválido');
+  });
+
   it('oferece as opções estáticas quando ainda não há linhas configuradas', async () => {
     const modules = await activeModules(new MemoryStore());
     expect(modules.map((module) => module.packageId)).toEqual([21, 14, 22, 24, 29, 10, 503, 513, 303, 315]);

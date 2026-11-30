@@ -1,4 +1,3 @@
-import { config } from './env.ts';
 import {
   activeModules,
   isCompleteModule,
@@ -6,19 +5,6 @@ import {
   publicQueryFor,
 } from './modules.ts';
 import type { Store } from './types.ts';
-
-function configuredPrice(name: string, fallback: number): number {
-  const parsed = Number.parseInt(envPrice(name, fallback), 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function envPrice(name: string, fallback: number): string {
-  const host = globalThis as typeof globalThis & {
-    Deno?: { env: { get(key: string): string | undefined } };
-    process?: { env?: Record<string, string | undefined> };
-  };
-  return host.Deno?.env?.get(`PRICE_${name}_CENTS`) ?? host.process?.env?.[`PRICE_${name}_CENTS`] ?? String(fallback);
-}
 
 export const WELCOME_BONUS_CENTS = (() => {
   const host = globalThis as typeof globalThis & {
@@ -32,19 +18,17 @@ export const WELCOME_BONUS_CENTS = (() => {
 
 export type QueryMode = 'basic' | 'full';
 
-const FALLBACK_PRICES: Record<string, number> = {
-  'PF:cpf:basic': configuredPrice('CPF', 60),
-  'PF:cpf:full': configuredPrice('CPF', 60),
-  'EMPRESA:cnpj:basic': configuredPrice('CNPJ', 25),
-  'EMPRESA:cnpj:full': configuredPrice('CNPJ', 25),
-  'VEICULO:placa:basic': configuredPrice('FULL', 300),
-  'VEICULO:placa:full': configuredPrice('FULL', 300),
-  'DOCUMENTO:cpf_cnpj:basic': configuredPrice('PROTESTOS', 60),
-  'DOCUMENTO:cpf_cnpj:full': configuredPrice('PROTESTOS', 60),
-};
-
 const MODULE_FALLBACK_PRICES: Record<string, number> = {
-  'credito-completo-pf-cadastro-positivo': configuredPrice('CREDITO', 300),
+  'cpf-lookalike': 70,
+  'cpf-h': 60,
+  'cpf-programas-sociais': 50,
+  'cpf-cns': 60,
+  'cpf-cnh': 120,
+  'cnpj-c': 90,
+  'bin-nacional-completa': 490,
+  'leilao-plus': 3290,
+  'protestos-cartorio-nacional': 750,
+  'credito-completo-pf-cadastro-positivo': 1990,
 };
 
 export type QueryProviderName = 'cpfcnpj';
@@ -61,7 +45,8 @@ export interface ResolvedPrice {
 }
 
 export function fallbackPriceFor(entity: string, keyType: string, mode: QueryMode = 'basic'): number {
-  return FALLBACK_PRICES[`${entity}:${keyType}:${mode}`] ?? FALLBACK_PRICES[`${entity}:${keyType}:basic`] ?? 60;
+  const definition = publicQueryFor(entity, keyType, mode);
+  return definition ? MODULE_FALLBACK_PRICES[definition.moduleKey] ?? 60 : 60;
 }
 
 export async function resolvePrice(
@@ -92,10 +77,14 @@ export async function resolvePrice(
   }
   const moduleKey = canonicalKey;
   const costCents = Math.max(0, Number.parseInt(String(row?.cost_cents ?? 0), 10) || 0);
-  const fallback = MODULE_FALLBACK_PRICES[moduleKey] ?? fallbackPriceFor(entity, keyType, queryMode);
 
   if (costCents > 0) {
-    const withMargin = Math.ceil((costCents * config.pricingMultiplier) / 10) * 10;
+    const marginPercent = Number(row?.margin_percent ?? 50);
+    if (!Number.isFinite(marginPercent) || marginPercent <= 0 || marginPercent >= 100) {
+      throw new Error(`Margem de lucro inválida para o módulo ${moduleKey}`);
+    }
+    const marginBasisPoints = Math.round(marginPercent * 100);
+    const priceCents = Math.round((costCents * 10_000) / (10_000 - marginBasisPoints));
     return {
       moduleKey,
       endpoint,
@@ -103,11 +92,12 @@ export async function resolvePrice(
       datasetKey,
       provider,
       costCents,
-      priceCents: Math.max(10, withMargin),
+      priceCents: Math.max(costCents + 1, priceCents),
       source: 'catalog',
     };
   }
 
+  const fallback = MODULE_FALLBACK_PRICES[moduleKey] ?? fallbackPriceFor(entity, keyType, queryMode);
   return {
     moduleKey,
     endpoint,

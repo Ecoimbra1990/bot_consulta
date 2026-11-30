@@ -81,7 +81,7 @@ O bot oferece apenas os pacotes combinados:
 
 O adapter usa `GET https://api.cpfcnpj.com.br/{token}/{pacote}/{documento}`; a autenticação é o token no caminho da URL, que deve ser mantido secreto e está vinculado ao IP de saída do servidor. Configure `CPF_CNPJ_API_TOKEN` e permita o IP de saída no painel do provedor. CNPJ alfanumérico é enviado em maiúsculas e sem pontuação.
 
-Os pacotes 303, 315, 503 e 513 são assíncronos. O webhook confirma o recebimento imediatamente, continua o processamento em background e envia o resultado no chat privado; o bot repete a mesma consulta após 60 segundos, conforme a documentação do provedor. A ação “Sincronizar catálogo” atualiza os saldos dos pacotes pela rota `/saldo/{pacote}`; custos de cobrança no bot podem ser ajustados no painel ou por `PRICE_CPF_CENTS`, `PRICE_CNPJ_CENTS`, `PRICE_FULL_CENTS`, `PRICE_PROTESTOS_CENTS` e `PRICE_CREDITO_CENTS`.
+Os pacotes 303, 315, 503 e 513 são assíncronos. O webhook confirma o recebimento imediatamente, continua o processamento em background e envia o resultado no chat privado; o bot repete a mesma consulta após 60 segundos, conforme a documentação do provedor. A ação “Sincronizar catálogo” atualiza os saldos dos pacotes pela rota `/saldo/{pacote}`. No painel, cada módulo permite configurar o custo da API e sua margem bruta individual; o preço de cobrança sugerido é calculado como custo dividido por (1 − margem) e arredondado para centavos.
 
 ## LGPD
 

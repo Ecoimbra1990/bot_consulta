@@ -98,11 +98,20 @@ function integer(value: unknown, name: string, required = false): number | null 
     }
     return null;
   }
-  const parsed = Number.parseInt(String(value), 10);
-  if (!Number.isFinite(parsed) || parsed < 0) {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 0) {
     throw new Error(`${name} inválido`);
   }
   return parsed;
+}
+
+function percentage(value: unknown, name: string): number {
+  const parsed = Number(value);
+  const rounded = Math.round(parsed * 100) / 100;
+  if (!Number.isFinite(parsed) || rounded <= 0 || rounded >= 100) {
+    throw new Error(`${name} deve ser maior que 0 e menor que 100`);
+  }
+  return rounded;
 }
 
 export function normalizeModuleInput(payload: Row): Row {
@@ -112,6 +121,7 @@ export function normalizeModuleInput(payload: Row): Row {
     throw new Error('Módulo não disponível');
   }
   const costCents = integer(payload.cost_cents ?? payload.costCents, 'Custo em centavos', true)!;
+  const marginPercent = percentage(payload.margin_percent ?? payload.marginPercent ?? 50, 'Margem de lucro');
   return {
     module_key: definition.moduleKey,
     label: definition.label,
@@ -123,6 +133,7 @@ export function normalizeModuleInput(payload: Row): Row {
     service_name: String(definition.packageId),
     endpoint: `/${definition.packageId}`,
     cost_cents: costCents,
+    margin_percent: marginPercent,
     active: payload.active !== false && payload.active !== 'false',
     managed_by: 'admin',
     menu_order: definition.menuOrder,

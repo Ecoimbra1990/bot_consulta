@@ -104,6 +104,7 @@ export interface ApiModule {
   label: string | null;
   endpoint: string | null;
   cost_cents: number;
+  margin_percent: number | string;
   balance_cents: number | null;
   provider_balance: number | null;
   source: string;

@@ -58,24 +58,24 @@ describe('execução de consultas', () => {
     const first = await runQuery(store, input);
     expect(first.status).toBe('completed');
     expect(first.provider).toBe('cpfcnpj');
-    expect(first.charged_cents).toBe(60);
-    expect(await balance(store, 'u1')).toBe(99_940);
+    expect(first.charged_cents).toBe(70);
+    expect(await balance(store, 'u1')).toBe(99_930);
     const second = await runQuery(store, input);
     expect(second.provider).toBe('cache');
     expect(second.charged_cents).toBe(0);
     expect(provider.queryModule).toHaveBeenCalledTimes(1);
-    expect(await balance(store, 'u1')).toBe(99_940);
+    expect(await balance(store, 'u1')).toBe(99_930);
 
     await runQuery(store, { ...input, userId: 'u2' });
     expect(provider.queryModule).toHaveBeenCalledTimes(2);
-    expect(await balance(store, 'u2')).toBe(99_940);
+    expect(await balance(store, 'u2')).toBe(99_930);
     expect(await store.count('query_results')).toBe(3);
   });
 
   it('envia para o pacote explicitamente escolhido e aplica seu preço cadastrado', async () => {
     const store = new MemoryStore();
     await seedUser(store, 'u1');
-    await store.insert('api_modules', normalizeModuleInput({ module_key: 'cpf-h', cost_cents: 34 }));
+    await store.insert('api_modules', normalizeModuleInput({ module_key: 'cpf-h', cost_cents: 34, margin_percent: 51.43 }));
     const provider = fakeProvider();
 
     const result = await runQuery(store, {
@@ -106,8 +106,8 @@ describe('execução de consultas', () => {
       provider: fakeProvider(),
     });
     expect(result.status).toBe('completed');
-    expect(result.charged_cents).toBe(60);
-    expect(await balance(store, 'u1')).toBe(99_940);
+    expect(result.charged_cents).toBe(70);
+    expect(await balance(store, 'u1')).toBe(99_930);
   });
 
   it('estorna o valor quando o provedor falha', async () => {
