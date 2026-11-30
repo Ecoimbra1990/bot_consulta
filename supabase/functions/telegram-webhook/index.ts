@@ -1590,6 +1590,7 @@ bot.on('message:text', async (ctx) => {
       mode: module.mode,
       moduleKey,
     });
+    return;
   }
 
   if (state === 'query_confirmation') {
