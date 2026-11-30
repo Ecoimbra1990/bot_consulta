@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { QueryProvider } from '../supabase/functions/_shared/provider.ts';
+import { encryptText, sha256Hex } from '../supabase/functions/_shared/crypto.ts';
 import { normalizeModuleInput } from '../supabase/functions/_shared/modules.ts';
 import { runQuery } from '../supabase/functions/_shared/queries.ts';
 import type { Row } from '../supabase/functions/_shared/types.ts';
@@ -114,6 +115,56 @@ describe('execução de consultas', () => {
     expect(provider.queryModule).toHaveBeenCalledTimes(2);
     expect(await balance(store, 'u2')).toBe(99_930);
     expect(await store.count('query_results')).toBe(3);
+  });
+
+  it('migra respostas CPF.CNPJ antigas do cache sem chamar o provedor novamente', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    const previousKeyHash = await sha256Hex('u1:PF:cpf:full:cpf-h:52998224725');
+    const rawResponse = {
+      status: 1,
+      pacoteUsado: 14,
+      saldo: 7,
+      consultaID: '1234567890123456',
+      delay: 0.01,
+      nome: 'Pessoa Exemplo',
+      pep: true,
+      relacionados: [{ nome: 'Contato' }],
+    };
+    await store.insert('query_cache', {
+      key_hash: previousKeyHash,
+      entity: 'PF',
+      key_type: 'cpf',
+      module_key: 'cpf-h',
+      raw_encrypted: await encryptText(JSON.stringify(rawResponse)),
+      normalized_json: { provider: 'cpfcnpj', module_key: 'cpf-h', data: {} },
+      is_mock: false,
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    });
+    const provider = fakeProvider();
+
+    const result = await runQuery(store, {
+      userId: 'u1',
+      entity: 'PF',
+      keyType: 'cpf',
+      keyValue: '52998224725',
+      moduleKey: 'cpf-h',
+      provider,
+    });
+
+    expect(result.provider).toBe('cache');
+    expect(result.charged_cents).toBe(0);
+    expect(provider.queryModule).not.toHaveBeenCalled();
+    const savedResult = await store.selectById('query_results', result.id, 'query_id');
+    expect(savedResult?.normalized_json.data).toEqual({
+      nome: 'Pessoa Exemplo',
+      pep: true,
+      relacionados: [{ nome: 'Contato' }],
+    });
+    expect(savedResult?.normalized_json.response_format_version).toBe(2);
+    const updatedCache = await store.selectById('query_cache', previousKeyHash, 'key_hash');
+    expect(updatedCache?.normalized_json.data).toEqual(savedResult?.normalized_json.data);
+    expect(updatedCache?.normalized_json.response_format_version).toBe(2);
   });
 
   it('não disponibiliza resultado em cache de módulo desativado', async () => {
@@ -293,7 +344,9 @@ describe('execução de consultas', () => {
 
     await expect(runQuery(store, input)).rejects.toThrow('Não foi possível carregar o resultado em cache');
 
-    expect((await store.select('queries', { order: { column: 'created_at', ascending: false } }))[0])
+    const queries = await store.select('queries');
+    expect(queries).toHaveLength(2);
+    expect(queries.find((query) => query.status === 'failed'))
       .toMatchObject({ status: 'failed', charged_cents: 0 });
     expect(await balance(store, 'u1')).toBe(balanceBeforeCache);
   });
@@ -354,6 +407,25 @@ describe('execução de consultas', () => {
       { documento: '52998224725', regiao: '1', tipo_certidao: 'cível' },
     );
     expect(await balance(store, 'u1')).toBe(99_790);
+  });
+
+  it('rejeita região TRF fora do intervalo antes de chamar ou cobrar APIBrasil', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    const provider = fakeApiBrasilProvider();
+
+    await expect(runQuery(store, {
+      userId: 'u1',
+      entity: 'DOCUMENTO',
+      keyType: 'cpf_cnpj',
+      keyValue: '52998224725',
+      moduleKey: 'trf-certidao',
+      inputs: { documento: '52998224725', regiao: '7', tipo_certidao: 'civel' },
+      provider,
+    })).rejects.toThrow('Informe uma região do TRF entre 1 e 6.');
+
+    expect(provider.queryModule).not.toHaveBeenCalled();
+    expect(await balance(store, 'u1')).toBe(100_000);
   });
 
   it('não chama nem cobra APIBrasil quando uma entrada obrigatória é inválida', async () => {

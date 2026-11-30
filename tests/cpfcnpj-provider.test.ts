@@ -18,7 +18,12 @@ describe('adapter CPF.CNPJ API', () => {
     const fetchMock = vi.fn(async (_input: string, _init?: RequestInit) => json({
       status: 1,
       pacoteUsado: 14,
-      data: { nome: 'Pessoa Exemplo', relacionados: [{ nome: 'Contato' }] },
+      saldo: 7,
+      consultaID: '1234567890123456',
+      delay: 0.01,
+      nome: 'Pessoa Exemplo',
+      pep: true,
+      relacionados: [{ nome: 'Contato' }],
     }));
     vi.stubGlobal('fetch', fetchMock);
     const { CpfCnpjAdapter } = await import('../supabase/functions/_shared/provider.ts');
@@ -37,7 +42,7 @@ describe('adapter CPF.CNPJ API', () => {
         module_label: 'CPF - Relacionamentos',
         package_id: 14,
         document: '52998224725',
-        data: { nome: 'Pessoa Exemplo' },
+        data: { nome: 'Pessoa Exemplo', pep: true, relacionados: [{ nome: 'Contato' }] },
       },
     });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -45,6 +50,55 @@ describe('adapter CPF.CNPJ API', () => {
     expect(init.method).toBeUndefined();
     expect(init.headers).toEqual({ Accept: 'application/json' });
   });
+
+  it.each([21, 22, 24, 29, 10])(
+    'mantém os campos de resultado no nível raiz do pacote síncrono %d',
+    async (packageId) => {
+      vi.stubEnv('CPF_CNPJ_API_TOKEN', 'test-token');
+      const payload = { nome: 'Pessoa Exemplo', situacao: 'ATIVA' };
+      vi.stubGlobal('fetch', vi.fn(async () => json({
+        status: 1,
+        pacoteUsado: packageId,
+        saldo: 7,
+        consultaID: '1234567890123456',
+        delay: 0.01,
+        ...payload,
+      })));
+      const { CpfCnpjAdapter } = await import('../supabase/functions/_shared/provider.ts');
+      const definition = PUBLIC_QUERY_DEFINITIONS.find((item) => item.packageId === packageId)!;
+
+      const result = await new CpfCnpjAdapter().queryModule(definition, '52998224725');
+
+      expect(result.ok).toBe(true);
+      expect(result.normalized.data).toEqual(payload);
+    },
+  );
+
+  it.each([303, 315, 503, 513])(
+    'extrai o campo data do pacote assíncrono %d sem incluir o envelope',
+    async (packageId) => {
+      vi.stubEnv('CPF_CNPJ_API_TOKEN', 'test-token');
+      const payload = { resultado: 'Dados retornados' };
+      vi.stubGlobal('fetch', vi.fn(async () => json({
+        status: 1,
+        pacoteUsado: packageId,
+        saldo: 7,
+        consultaID: '1234567890123456',
+        delay: 0.01,
+        estado: 'concluido',
+        documento: 'documento-teste',
+        situacao: 'concluida',
+        data: payload,
+      })));
+      const { CpfCnpjAdapter } = await import('../supabase/functions/_shared/provider.ts');
+      const definition = PUBLIC_QUERY_DEFINITIONS.find((item) => item.packageId === packageId)!;
+
+      const result = await new CpfCnpjAdapter().queryModule(definition, '52998224725');
+
+      expect(result.ok).toBe(true);
+      expect(result.normalized.data).toEqual(payload);
+    },
+  );
 
   it('repete a mesma consulta veicular após 60 segundos enquanto o pacote processa', async () => {
     vi.stubEnv('CPF_CNPJ_API_TOKEN', 'test-token');

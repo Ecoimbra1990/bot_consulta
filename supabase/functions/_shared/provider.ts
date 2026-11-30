@@ -15,6 +15,46 @@ function providerError(body: Row, status?: number): string {
   return details || `CPF.CNPJ API HTTP ${status ?? 'inválido'}`;
 }
 
+const CPF_CNPJ_RESPONSE_FIELDS = new Set([
+  'status',
+  'pacoteUsado',
+  'saldo',
+  'consultaID',
+  'delay',
+  'erro',
+  'erroCodigo',
+]);
+const CPF_CNPJ_ASYNC_RESPONSE_FIELDS = new Set(['estado', 'documento', 'situacao']);
+export const CPF_CNPJ_RESPONSE_FORMAT_VERSION = 2;
+
+function hasResponseData(value: unknown): boolean {
+  if (value === null || value === undefined || value === '') {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return value.length > 0;
+  }
+  if (typeof value === 'object') {
+    return Object.keys(value).length > 0;
+  }
+  return true;
+}
+
+export function cpfCnpjResponseData(raw: Row, packageId: number): unknown {
+  if (hasResponseData(raw.data)) {
+    return raw.data;
+  }
+  const responseFields = new Set(CPF_CNPJ_RESPONSE_FIELDS);
+  if (ASYNC_QUERY_PACKAGE_IDS.has(packageId)) {
+    for (const field of CPF_CNPJ_ASYNC_RESPONSE_FIELDS) {
+      responseFields.add(field);
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(raw).filter(([field]) => !responseFields.has(field)),
+  );
+}
+
 export class CpfCnpjAdapter implements QueryProvider {
   readonly name = 'cpfcnpj';
 
@@ -76,12 +116,13 @@ export class CpfCnpjAdapter implements QueryProvider {
           return this.unavailable(providerError(raw));
         }
       }
-      const data = raw.data ?? {};
+      const data = cpfCnpjResponseData(raw, definition.packageId);
       return {
         provider: this.name,
         ok: true,
         normalized: {
           provider: this.name,
+          response_format_version: CPF_CNPJ_RESPONSE_FORMAT_VERSION,
           entity: definition.entity,
           module_key: definition.moduleKey,
           module_label: definition.label,
@@ -142,6 +183,8 @@ export class ApiBrasilAdapter implements QueryProvider {
       }
       if (field.type === 'cpf_cnpj') {
         requestBody[String(value).length > 11 ? 'cnpj' : 'cpf'] = value;
+      } else if (field.type === 'trf_region') {
+        requestBody[field.key] = Number(value);
       } else {
         requestBody[field.key] = value;
       }

@@ -40,7 +40,7 @@ describe('módulos CPF.CNPJ API', () => {
     expect(APIBRASIL_QUERY_DEFINITIONS).toHaveLength(21);
     expect(APIBRASIL_QUERY_DEFINITIONS.map(({ apiType }) => apiType)).toEqual([
       'dados-busca-telefone', 'renainf', 'restricoes-veiculares', 'documento-crlv-ba',
-      'cadin-estadual', 'trf-certidao', 'trt-consulta', 'pf-antecedentes',
+      'cadin-estadual', 'trf-certidao', 'trt-consulta', 'antecedentes-criminais-pf',
       'tse-crimes-eleitorais', 'tse-quitacao-eleitoral', 'tj-certidao',
       'certidao-negativa-de-debitos', 'certidao-negativa-de-debitos-pj',
       'certidao-negativa-cnj', 'stm-certidao', 'cnd-municipal', 'mpf-certidao',
@@ -51,6 +51,10 @@ describe('módulos CPF.CNPJ API', () => {
       .toMatchObject({ defaultCostCents: 3000, endpoint: '/consulta/veiculos/credits', group: 'Veículos' });
     expect(APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'tse-crimes-eleitorais')?.inputFields.map((field) => field.key))
       .toEqual(['cpf', 'nome', 'nome_mae', 'data_nascimento']);
+    expect(APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'certidao-negativa-de-debitos-pj'))
+      .toMatchObject({ endpoint: '/consulta/cnpj/credits', apiType: 'certidao-negativa-de-debitos-pj' });
+    expect(APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'trf-certidao')?.inputFields[1])
+      .toMatchObject({ key: 'regiao', type: 'trf_region' });
   });
 
   it('rejeita módulos APIBrasil sem custo de provedor', () => {

@@ -1,11 +1,17 @@
-import { encryptText, sha256Hex } from './crypto.ts';
+import { decryptText, encryptText, sha256Hex } from './crypto.ts';
 import { notifyAdminSafely } from './alerts.ts';
 import * as validators from './validators.ts';
 import { onlyDigits } from './validators.ts';
 import { maskValue } from './masking.ts';
 import { checkRateLimit } from './rate-limit.ts';
 import { publicQueryFor, type QueryInputField } from './modules.ts';
-import { ApiBrasilAdapter, CpfCnpjAdapter, type QueryProvider } from './provider.ts';
+import {
+  ApiBrasilAdapter,
+  CpfCnpjAdapter,
+  cpfCnpjResponseData,
+  CPF_CNPJ_RESPONSE_FORMAT_VERSION,
+  type QueryProvider,
+} from './provider.ts';
 import { assertSafeMargin, resolvePrice, type QueryMode } from './pricing.ts';
 import { getRuntimeSettings } from './settings.ts';
 import type { ProviderResult, Row, Store } from './types.ts';
@@ -120,6 +126,9 @@ export function validateQueryInputField(field: QueryInputField, value: unknown):
       if (!/^[A-Z]{2}$/.test(normalized)) throw new Error('Informe a sigla de UF com duas letras.');
       return normalized;
     }
+    case 'trf_region':
+      if (!/^[1-6]$/.test(raw)) throw new Error('Informe uma região do TRF entre 1 e 6.');
+      return raw;
     case 'date': {
       const date = raw.replace(/[.-]/g, '/');
       const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date);
@@ -178,6 +187,48 @@ async function callProvider(
   return provider.queryModule(definition, inputs);
 }
 
+function isRecord(value: unknown): value is Row {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+async function normalizeCachedCpfCnpjResult(
+  cached: Row,
+  definition: NonNullable<ReturnType<typeof publicQueryFor>>,
+  keyValue: string,
+): Promise<Row> {
+  const previous = isRecord(cached.normalized_json) ? cached.normalized_json : {};
+  if (previous.response_format_version === CPF_CNPJ_RESPONSE_FORMAT_VERSION) {
+    return previous;
+  }
+  if (definition.packageId === undefined) {
+    throw new Error('Pacote CPF.CNPJ ausente ao migrar resultado em cache.');
+  }
+  const rawJson = await decryptText(String(cached.raw_encrypted ?? ''));
+  if (!rawJson) {
+    throw new Error('Não foi possível decifrar a resposta CPF.CNPJ armazenada em cache.');
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(rawJson);
+  } catch {
+    throw new Error('Resposta CPF.CNPJ armazenada em cache inválida.');
+  }
+  if (!isRecord(raw)) {
+    throw new Error('Resposta CPF.CNPJ armazenada em cache inválida.');
+  }
+  return {
+    ...previous,
+    provider: previous.provider ?? 'cpfcnpj',
+    entity: previous.entity ?? definition.entity,
+    module_key: previous.module_key ?? definition.moduleKey,
+    module_label: previous.module_label ?? definition.label,
+    package_id: previous.package_id ?? definition.packageId,
+    document: previous.document ?? keyValue,
+    data: cpfCnpjResponseData(raw, definition.packageId),
+    response_format_version: CPF_CNPJ_RESPONSE_FORMAT_VERSION,
+  };
+}
+
 export interface RunQueryInput {
   userId: string;
   entity: string;
@@ -233,12 +284,23 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
       created_at: now,
     });
     try {
+      let normalizedJson = cached.normalized_json;
+      if (publicQuery.provider === 'cpfcnpj') {
+        normalizedJson = await normalizeCachedCpfCnpjResult(cached, publicQuery, keyValue);
+        if (normalizedJson !== cached.normalized_json) {
+          await store.upsert(
+            'query_cache',
+            { key_hash: keyHash, normalized_json: normalizedJson },
+            'key_hash',
+          );
+        }
+      }
       await store.upsert(
         'query_results',
         {
           query_id: query.id,
           raw_encrypted: cached.raw_encrypted,
-          normalized_json: cached.normalized_json,
+          normalized_json: normalizedJson,
           fetched_at: now,
         },
         'query_id',

@@ -67,6 +67,49 @@ describe('adapter APIBrasil', () => {
     });
   });
 
+  it('usa o tipo e a rota oficiais de Antecedentes PF e Certidão Estadual PJ', async () => {
+    vi.stubEnv('APIBRASIL_TOKEN', 'apibrasil_test_token');
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({ error: false, data: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { ApiBrasilAdapter } = await import('../supabase/functions/_shared/provider.ts');
+    const adapter = new ApiBrasilAdapter();
+    const antecedentes = APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'pf-antecedentes')!;
+    const cndEmpresa = APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'certidao-negativa-de-debitos-pj')!;
+
+    await adapter.queryModule(antecedentes, { cpf: '52998224725' });
+    await adapter.queryModule(cndEmpresa, { cnpj: '11222333000181', uf: 'MG' });
+
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      'https://gateway.apibrasil.io/api/v2/consulta/cpf/credits',
+      'https://gateway.apibrasil.io/api/v2/consulta/cnpj/credits',
+    ]);
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { tipo: 'antecedentes-criminais-pf', cpf: '52998224725' },
+      { tipo: 'certidao-negativa-de-debitos-pj', cnpj: '11222333000181', uf: 'MG' },
+    ]);
+  });
+
+  it('envia a região TRF como número conforme o contrato da API', async () => {
+    vi.stubEnv('APIBRASIL_TOKEN', 'apibrasil_test_token');
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({ error: false, data: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { ApiBrasilAdapter } = await import('../supabase/functions/_shared/provider.ts');
+    const definition = APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'trf-certidao')!;
+
+    await new ApiBrasilAdapter().queryModule(definition, {
+      documento: '52998224725',
+      regiao: '1',
+      tipo_certidao: 'civel',
+    });
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      tipo: 'trf-certidao',
+      cpf: '52998224725',
+      regiao: 1,
+      tipo_certidao: 'civel',
+    });
+  });
+
   it('trata erros no corpo com HTTP 200 como falha e não repete a consulta', async () => {
     vi.stubEnv('APIBRASIL_TOKEN', 'apibrasil_test_token');
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({
