@@ -8,8 +8,8 @@ export const queryFields: CrudField[] = [
     options: [
       { value: 'PF', label: 'PF' },
       { value: 'EMPRESA', label: 'Empresa' },
-      { value: 'TELEFONE', label: 'Telefone' },
       { value: 'VEICULO', label: 'Veículo' },
+      { value: 'DOCUMENTO', label: 'CPF ou CNPJ' },
     ],
   },
   { name: 'key_type', label: 'Tipo de chave' },

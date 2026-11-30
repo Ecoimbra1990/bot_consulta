@@ -10,25 +10,17 @@ import type { ApiModule, User, WalletTransaction } from '../types';
 
 type ModuleForm = CrudValues & { id: string; isNew?: boolean };
 
-const entityOptions = [
-  { value: 'PF', label: 'Pessoa física' },
-  { value: 'EMPRESA', label: 'Pessoa jurídica' },
-  { value: 'TELEFONE', label: 'Telefone' },
-  { value: 'VEICULO', label: 'Veículo' },
-];
-
-const keyTypeOptions = [
-  { value: 'cpf', label: 'CPF' },
-  { value: 'cnpj', label: 'CNPJ' },
-  { value: 'telefone', label: 'Telefone' },
-  { value: 'placa', label: 'Placa' },
-];
-
 const publicModuleLabels: Record<string, string> = {
-  'pf-cpf': 'Pessoa física (completa)',
-  cnpj: 'Pessoa jurídica (completa)',
-  'placa-completa': 'Veículos (completo)',
-  telefone: 'Consultar telefone (proprietário)',
+  'cpf-lookalike': 'CPF Lookalike (#21)',
+  'cpf-h': 'CPF H — Relacionamentos (#14)',
+  'cpf-programas-sociais': 'CPF Programas Sociais (#22)',
+  'cpf-cns': 'CPF CNS (#24)',
+  'cpf-cnh': 'CPF CNH (#29)',
+  'cnpj-c': 'CNPJ C (#10)',
+  'bin-nacional-completa': 'Bin Nacional Completa (#503)',
+  'leilao-plus': 'Leilão Plus (#513)',
+  'protestos-cartorio-nacional': 'Protestos em Cartório Nacional (#303)',
+  'credito-completo-pf-cadastro-positivo': 'Crédito Completo PF + Cadastro Positivo (#315)',
 };
 
 const publicModuleKeys = new Set(Object.keys(publicModuleLabels));
@@ -40,28 +32,18 @@ function isPublicModuleKey(moduleKey: string | undefined): boolean {
 const entityLabels: Record<string, string> = {
   PF: 'Pessoa física',
   EMPRESA: 'Pessoa jurídica',
-  TELEFONE: 'Telefone',
   VEICULO: 'Veículo',
+  DOCUMENTO: 'CPF ou CNPJ',
 };
 
 const sourceLabels: Record<string, string> = {
-  apibrasil: 'APIBrasil',
-  'verifica-online': 'Verifica Online',
+  cpfcnpj: 'CPF.CNPJ API',
 };
 
 function moduleFields(isNew: boolean): CrudField[] {
   return [
     ...(isNew ? [{ name: 'module_key', label: 'Chave do módulo (ex.: cpf-score)' }] : []),
-    { name: 'label', label: 'Nome exibido no Telegram' },
-    { name: 'entity', label: 'Entidade', type: 'select', options: entityOptions },
-    { name: 'key_type', label: 'Tipo de consulta', type: 'select', options: keyTypeOptions },
-    { name: 'mode', label: 'Modalidade', type: 'select', options: [{ value: 'full', label: 'Completa' }] },
-    { name: 'source', label: 'Provedor', type: 'select', options: [{ value: 'verifica-online', label: 'Verifica Online' }, { value: 'apibrasil', label: 'APIBrasil' }] },
-    { name: 'dataset_key', label: 'Dataset (Verifica Online)' },
-    { name: 'service_name', label: 'Serviço (APIBrasil)' },
-    { name: 'endpoint', label: 'Endpoint (APIBrasil)' },
-    { name: 'cost_cents', label: 'Custo em centavos', type: 'number' },
-    { name: 'menu_order', label: 'Ordem no menu', type: 'number' },
+    { name: 'cost_cents', label: 'Custo base em centavos (opcional)', type: 'number' },
     { name: 'active', label: 'Disponível no Telegram', type: 'checkbox' },
   ];
 }
@@ -109,16 +91,8 @@ export function CatalogPage() {
       id: '',
       isNew: true,
       module_key: '',
-      label: '',
-      entity: 'PF',
-      key_type: 'cpf',
-      mode: 'full',
-      source: 'apibrasil',
-      dataset_key: '',
-      service_name: 'dados-cadastrais',
-      endpoint: '/consulta/cpf/credits',
+      source: 'cpfcnpj',
       cost_cents: '',
-      menu_order: '100',
       active: true,
     });
   }
@@ -126,20 +100,10 @@ export function CatalogPage() {
   function startEdit(module: ApiModule) {
     setError(null);
     setNotice(null);
-    const isPublic = isPublicModuleKey(module.module_key);
     setEditing({
       id: module.module_key,
       isNew: false,
-      label: isPublic ? publicModuleLabels[module.module_key!] : toFormText(module.label),
-      entity: toFormText(module.entity ?? 'PF'),
-      key_type: toFormText(module.key_type ?? 'cpf'),
-      mode: 'full',
-      source: toFormText(module.source || 'apibrasil'),
-      dataset_key: toFormText(module.dataset_key),
-      service_name: toFormText(module.service_name),
-      endpoint: toFormText(module.endpoint),
       cost_cents: toFormText(module.cost_cents),
-      menu_order: toFormText(module.menu_order ?? 100),
       active: toFormBool(module.active),
     });
   }
@@ -158,16 +122,7 @@ export function CatalogPage() {
     setNotice(null);
     const payload = {
       module_key: formText(editing, 'module_key') || editing.id,
-      label: formText(editing, 'label'),
-      entity: formText(editing, 'entity'),
-      key_type: formText(editing, 'key_type'),
-      mode: formText(editing, 'mode'),
-      source: formText(editing, 'source'),
-      dataset_key: formText(editing, 'dataset_key'),
-      service_name: formText(editing, 'service_name'),
-      endpoint: formText(editing, 'endpoint'),
       cost_cents: formNumber(editing, 'cost_cents') ?? 0,
-      menu_order: formNumber(editing, 'menu_order') ?? 100,
       active: formBool(editing, 'active'),
     };
     try {
@@ -203,7 +158,7 @@ export function CatalogPage() {
     setSyncing(true);
     try {
       const result = await invokeAdmin<{ modules: number; alerts: string[] }>('catalog.sync', {});
-      setNotice(`Catálogo sincronizado: ${result.modules} módulos.${result.alerts.length ? ` ${result.alerts.join(' ')}` : ''}`);
+      setNotice(`Saldos atualizados: ${result.modules} pacotes.${result.alerts.length ? ` ${result.alerts.join(' ')}` : ''}`);
       await load();
     } catch (syncError) {
       setError(getErrorMessage(syncError));
@@ -245,9 +200,9 @@ export function CatalogPage() {
       render: (module) => sourceLabels[module.source ?? ''] ?? module.source ?? '-',
     },
     {
-      header: 'Dataset ou serviço',
+      header: 'Pacote API',
       className: 'w-[12%] break-all',
-      render: (module) => module.dataset_key ?? module.service_name ?? '-',
+      render: (module) => module.service_name ?? module.endpoint ?? '-',
     },
     {
       header: 'Endpoint',
@@ -256,9 +211,9 @@ export function CatalogPage() {
     },
     { header: 'Custo', className: 'w-[6%] whitespace-nowrap', render: (module) => formatCurrency(module.cost_cents) },
     {
-      header: 'Saldo da API',
+      header: 'Saldo do pacote',
       className: 'w-[6%] whitespace-nowrap',
-      render: (module) => (module.balance_cents === null ? '-' : formatCurrency(module.balance_cents)),
+      render: (module) => module.provider_balance ?? '-',
     },
     {
       header: 'Telegram',
@@ -301,7 +256,7 @@ export function CatalogPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-white">Catálogo e carteira</h1>
-          <p className="mt-1 text-sm text-slate-400">Módulos disponíveis no Telegram, custos sincronizados e movimentações de créditos</p>
+          <p className="mt-1 text-sm text-slate-400">Pacotes CPF.CNPJ API disponíveis no Telegram, saldos e movimentações de créditos</p>
         </div>
         <div className="flex gap-2">
           <button
@@ -317,7 +272,7 @@ export function CatalogPage() {
             onClick={() => void handleSync()}
             className="rounded-md border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-60"
           >
-            {syncing ? 'Sincronizando...' : 'Sincronizar catálogo'}
+            {syncing ? 'Atualizando...' : 'Atualizar saldos da API'}
           </button>
         </div>
       </div>

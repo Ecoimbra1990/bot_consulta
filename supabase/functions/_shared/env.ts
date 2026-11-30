@@ -50,23 +50,8 @@ export const config = {
     payerEmail: env('MERCADOPAGO_PAYER_EMAIL', ''),
     notificationUrl: env('MERCADOPAGO_NOTIFICATION_URL', ''),
   },
-  verificaOnline: {
-    apiKey: env('VERIFICA_ONLINE_API_KEY'),
-    baseUrl: env('VERIFICA_ONLINE_API_BASE', 'https://api.verifica-online.com.br').replace(/\/$/, ''),
-  },
-  apiBrasil: {
-    token: env('APIBRASIL_TOKEN'),
-    baseUrl: env('APIBRASIL_BASE_URL', 'https://gateway.apibrasil.io/api/v2').replace(/\/$/, ''),
-    pfPath: env('APIBRASIL_PF_PATH', '/consulta/cpf/credits'),
-    vehiclePlatePath: env('APIBRASIL_VEHICLE_PLATE_PATH', '/consulta/veiculos/credits'),
-    vehicleFleetPath: env('APIBRASIL_VEHICLE_FLEET_PATH', '/consulta/veiculos/credits'),
-    vehicleFullPath: env('APIBRASIL_VEHICLE_FULL_PATH', '/consulta/veiculos/credits'),
-    phonePath: env('APIBRASIL_PHONE_PATH', '/consulta/cpf-cnpj-pelo-telefone/credits'),
-    phoneOperatorPath: env('APIBRASIL_PHONE_OPERATOR_PATH', '/consulta/telefone/credits'),
-    companyPath: env('APIBRASIL_COMPANY_PATH', '/consulta/cnpj/credits'),
-    catalogUrl: env('APIBRASIL_CATALOG_URL', ''),
-    accountUrl: env('APIBRASIL_ACCOUNT_URL', ''),
-    mock: env('APIBRASIL_MODE_MOCK', 'false').toLowerCase() === 'true',
+  cpfCnpj: {
+    token: env('CPF_CNPJ_API_TOKEN'),
   },
 };
 
@@ -84,10 +69,7 @@ export function validateRuntime(): void {
   if (!config.encryptionKeys && !config.fernetKey) {
     throw new Error('ENCRYPTION_KEYS é obrigatório em produção');
   }
-  if (!config.verificaOnline.apiKey && !config.apiBrasil.token) {
-    throw new Error('VERIFICA_ONLINE_API_KEY ou APIBRASIL_TOKEN é obrigatório em produção');
-  }
-  if (config.apiBrasil.mock) {
-    throw new Error('APIBRASIL_MODE_MOCK não pode ser usado em produção');
+  if (!config.cpfCnpj.token) {
+    throw new Error('CPF_CNPJ_API_TOKEN é obrigatório em produção');
   }
 }

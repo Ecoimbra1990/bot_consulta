@@ -4,14 +4,14 @@ import { logAction } from '../_shared/audit.ts';
 import { bootstrap, createPixTopup } from '../_shared/billing.ts';
 import { config, validateRuntime } from '../_shared/env.ts';
 import { acceptConsent, exportUserData, hasConsent, requestDeletion } from '../_shared/dsr.ts';
-import { activeModules, PUBLIC_QUERY_DEFINITIONS, publicQueryFor, type ActiveModule } from '../_shared/modules.ts';
+import { activeModules, ASYNC_QUERY_PACKAGE_IDS, PUBLIC_QUERY_DEFINITIONS, publicQueryFor, type ActiveModule } from '../_shared/modules.ts';
 import { formatMoney, priceTable, resolvePrice, WELCOME_BONUS_CENTS } from '../_shared/pricing.ts';
 import { PermissionError, runQuery } from '../_shared/queries.ts';
 import { createStore } from '../_shared/store.ts';
 import { findWalletUserByTelegram, resolveOrCreateWalletUser } from '../_shared/telegram-users.ts';
 import type { Row } from '../_shared/types.ts';
 import { getWalletBalance, grantWelcomeBonus, InsufficientBalanceError, walletHistory } from '../_shared/wallet.ts';
-import { isValidCnpj, isValidCpf, isValidPhone, isValidPlate, normalizePhone, normalizePlate, onlyDigits } from '../_shared/validators.ts';
+import { isValidCnpj, isValidCpf, isValidPlate, normalizePlate, onlyDigits } from '../_shared/validators.ts';
 
 validateRuntime();
 
@@ -57,16 +57,16 @@ async function kbPackages(): Promise<InlineKeyboard> {
 }
 
 function modulePrompt(module: ActiveModule): string {
+  if (module.entity === 'DOCUMENTO') {
+    return `Informe o CPF ou CNPJ para ${module.label}:`;
+  }
   if (module.entity === 'PF') {
-    return 'Informe o CPF para a consulta completa:';
+    return `Informe o CPF para ${module.label}:`;
   }
   if (module.entity === 'EMPRESA') {
-    return 'Informe o CNPJ para a consulta completa:';
+    return `Informe o CNPJ para ${module.label}:`;
   }
-  if (module.entity === 'TELEFONE') {
-    return 'Informe o telefone com DDD para consultar o proprietário:';
-  }
-  return 'Informe a placa para a consulta completa:';
+  return `Informe a placa para ${module.label}:`;
 }
 
 function kbConsent(): InlineKeyboard {
@@ -154,17 +154,15 @@ async function detectInput(text: string): Promise<Detection | null> {
     };
   }
   const digits = onlyDigits(text);
-  if (digits.length === 14 && isValidCnpj(digits)) {
-    return { state: 'detected_cnpj', data: { value: digits }, message: 'CNPJ detectado. Executando consulta...' };
+  const cnpj = text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (cnpj.length === 14 && isValidCnpj(cnpj)) {
+    return { state: 'detected_cnpj', data: { value: cnpj }, message: 'CNPJ detectado. Executando consulta...' };
   }
   if (digits.length === 11 && isValidCpf(digits)) {
     return {
-      state: 'detected_11_digits',
+      state: 'detected_cpf',
       data: { value: digits },
-      keyboard: new InlineKeyboard()
-        .text('Consultar como CPF', 'auto:cpf')
-        .text('Consultar como Telefone', 'auto:phone'),
-      message: 'Número de 11 dígitos detectado. Como deseja consultar?',
+      message: 'CPF detectado. Executando CPF Lookalike (#21)...',
     };
   }
   return null;
@@ -828,8 +826,58 @@ function formatGenericDetails(row: Row): string {
   return lines.join('\n');
 }
 
+function formatProviderData(value: unknown, depth = 0): string[] {
+  if (depth > 5 || value === null || value === undefined) {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item, index) => {
+      const nested = formatProviderData(item, depth + 1);
+      if (nested.length === 0) {
+        return [`${'  '.repeat(depth)}• ${displayValue(item)}`];
+      }
+      return [`${'  '.repeat(depth)}• Item ${index + 1}`, ...nested];
+    });
+  }
+  if (typeof value !== 'object') {
+    return [`${'  '.repeat(depth)}${displayValue(value)}`];
+  }
+  return Object.entries(value as Row).flatMap(([key, item]) => {
+    if (item === null || item === undefined || item === '') {
+      return [];
+    }
+    const label = fieldLabel(key) ?? key
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/[_-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^./, (character) => character.toLocaleUpperCase('pt-BR'));
+    if (typeof item === 'object') {
+      const nested = formatProviderData(item, depth + 1);
+      return nested.length > 0
+        ? [`${'  '.repeat(depth)}${label}:`, ...nested]
+        : [];
+    }
+    return [`${'  '.repeat(depth)}${label}: ${displayValue(item)}`];
+  });
+}
+
+function formatCpfCnpjDetails(row: Row): string {
+  const lines = [
+    String(row.module_label ?? `Consulta CPF.CNPJ API (#${row.package_id ?? '?'})`),
+    '',
+    `Documento consultado: ${displayValue(row.document)}`,
+  ];
+  const data = formatProviderData(row.data);
+  lines.push('', '── Resultado ──', ...(data.length > 0 ? data : ['Sem dados para exibir.']));
+  return lines.join('\n');
+}
+
 function formatDetails(payload: unknown): string {
   const row = asRow(payload);
+  if (row.provider === 'cpfcnpj') {
+    return formatCpfCnpjDetails(row);
+  }
   switch (row.entity) {
     case 'PF':
       return formatPfDetails(row);
@@ -882,8 +930,43 @@ async function replyInsufficient(
 
 async function runAndReply(
   ctx: ReplyContext,
-  input: { entity: string; keyType: string; keyValue: string; mode?: 'basic' | 'full'; moduleKey?: string },
+  input: QueryInput,
 ): Promise<void> {
+  if (ctx.chat?.type !== 'private') {
+    await ctx.reply('Por segurança, consultas e resultados com dados pessoais só podem ser enviados no chat privado do bot.');
+    return;
+  }
+  const definition = publicQueryFor(input.entity, input.keyType, input.mode ?? 'basic', input.moduleKey);
+  if (definition && ASYNC_QUERY_PACKAGE_IDS.has(definition.packageId)) {
+    await ctx.reply(`${definition.label}: consulta recebida. Pode levar alguns minutos; enviarei o resultado neste chat.`);
+    const task = executeAndReply(ctx, input).catch(async (error: unknown) => {
+      console.error('Falha ao concluir consulta assíncrona', error);
+      await ctx.reply(
+        'Ocorreu uma falha ao finalizar a consulta. Confira o histórico e o saldo antes de tentar novamente; se necessário, contate o suporte.',
+      );
+    });
+    const runtime = globalThis as typeof globalThis & {
+      EdgeRuntime?: { waitUntil(promise: Promise<unknown>): void };
+    };
+    if (runtime.EdgeRuntime) {
+      runtime.EdgeRuntime.waitUntil(task);
+    } else {
+      await task;
+    }
+    return;
+  }
+  await executeAndReply(ctx, input);
+}
+
+interface QueryInput {
+  entity: string;
+  keyType: string;
+  keyValue: string;
+  mode?: 'basic' | 'full';
+  moduleKey?: string;
+}
+
+async function executeAndReply(ctx: ReplyContext, input: QueryInput): Promise<void> {
   const tgUser = ctx.from!;
   const user = await findWalletUserByTelegram(store, tgUser.id);
   if (!user) {
@@ -958,6 +1041,10 @@ bot.command('start', async (ctx) => {
 });
 
 bot.command('meusdados', async (ctx) => {
+  if (ctx.chat?.type !== 'private') {
+    await ctx.reply('Por segurança, solicite seus dados no chat privado do bot.');
+    return;
+  }
   const user = await findWalletUserByTelegram(store, ctx.from!.id);
   if (!user) {
     await ctx.reply('Usuário não encontrado. Use /start.');
@@ -1081,35 +1168,11 @@ bot.on('callback_query:data', async (ctx) => {
       }
       return;
     }
-    if (data.startsWith('auto:')) {
-      const access = await ensureAccess(tgUser);
-      if (!access.ok) {
-        await ctx.reply(access.message);
+    if (data.startsWith('module:')) {
+      if (ctx.chat?.type !== 'private') {
+        await ctx.reply('Por segurança, consultas só podem ser iniciadas no chat privado do bot.');
         return;
       }
-      const state = await readState(key);
-      const value = String(state.data.value ?? '');
-      await clearState(key);
-      if (data === 'auto:cpf') {
-        await runAndReply(ctx, {
-          entity: 'PF',
-          keyType: 'cpf',
-          keyValue: value,
-          mode: 'full',
-          moduleKey: publicModuleKey('PF', 'cpf'),
-        });
-      } else {
-        await runAndReply(ctx, {
-          entity: 'TELEFONE',
-          keyType: 'telefone',
-          keyValue: normalizePhone(value),
-          mode: 'full',
-          moduleKey: publicModuleKey('TELEFONE', 'telefone'),
-        });
-      }
-      return;
-    }
-    if (data.startsWith('module:')) {
       const access = await ensureAccess(tgUser);
       if (!access.ok) {
         await ctx.reply(access.message);
@@ -1126,6 +1189,10 @@ bot.on('callback_query:data', async (ctx) => {
       return;
     }
     if (data.startsWith('detail:')) {
+      if (ctx.chat?.type !== 'private') {
+        await ctx.reply('Por segurança, resultados só podem ser exibidos no chat privado do bot.');
+        return;
+      }
       const [, queryId, pageRaw] = data.split(':');
       const query = await store.selectById('queries', queryId ?? '');
       if (!query || !(await canAccessQuery(tgUser.id, query))) {
@@ -1201,15 +1268,15 @@ bot.on('message:text', async (ctx) => {
       await ctx.reply(homeText(await getWalletBalance(store, String(user.id))), { reply_markup: await kbMain() });
       return;
     }
-    if (detected.state === 'detected_cnpj' || detected.state === 'detected_plate') {
+    if (['detected_cpf', 'detected_cnpj', 'detected_plate'].includes(detected.state)) {
       const access = await ensureAccess(tgUser);
       if (!access.ok) {
         await ctx.reply(access.message);
         return;
       }
       await clearState(key);
-      const entity = detected.state === 'detected_cnpj' ? 'EMPRESA' : 'VEICULO';
-      const keyType = detected.state === 'detected_cnpj' ? 'cnpj' : 'placa';
+      const entity = detected.state === 'detected_cpf' ? 'PF' : detected.state === 'detected_cnpj' ? 'EMPRESA' : 'VEICULO';
+      const keyType = detected.state === 'detected_cpf' ? 'cpf' : detected.state === 'detected_cnpj' ? 'cnpj' : 'placa';
       await runAndReply(ctx, {
         entity,
         keyType,
@@ -1256,13 +1323,13 @@ bot.on('message:text', async (ctx) => {
       await runAndReply(ctx, { entity: 'EMPRESA', keyType: 'cnpj', keyValue: cnpj, mode: module.mode, moduleKey });
       return;
     }
-    if (module.entity === 'TELEFONE') {
-      const phone = normalizePhone(text);
-      if (!isValidPhone(phone)) {
-        await ctx.reply('Telefone inválido. Informe DDD + número.');
+    if (module.entity === 'DOCUMENTO') {
+      const document = text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (!isValidCpf(document) && !isValidCnpj(document)) {
+        await ctx.reply('CPF ou CNPJ inválido. Tente novamente.');
         return;
       }
-      await runAndReply(ctx, { entity: 'TELEFONE', keyType: 'telefone', keyValue: phone, mode: module.mode, moduleKey });
+      await runAndReply(ctx, { entity: 'DOCUMENTO', keyType: 'cpf_cnpj', keyValue: document, mode: module.mode, moduleKey });
       return;
     }
     if (module.keyType === 'placa') {

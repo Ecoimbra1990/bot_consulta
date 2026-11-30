@@ -1,37 +1,24 @@
 import { encryptText, sha256Hex } from './crypto.ts';
 import * as validators from './validators.ts';
 import { onlyDigits } from './validators.ts';
-import { maskCnpj, maskCpf, maskPhone, maskPlate } from './masking.ts';
+import { maskValue } from './masking.ts';
 import { checkRateLimit } from './rate-limit.ts';
 import { publicQueryFor } from './modules.ts';
-import { APIBrasilAdapter, VerificaOnlineAdapter, type QueryProvider } from './provider.ts';
-import { assertSafeMargin, resolvePrice, type QueryMode, type ResolvedPrice } from './pricing.ts';
+import { CpfCnpjAdapter, type QueryProvider } from './provider.ts';
+import { assertSafeMargin, resolvePrice, type QueryMode } from './pricing.ts';
 import { getRuntimeSettings } from './settings.ts';
 import type { ProviderResult, Row, Store } from './types.ts';
 import { creditWallet, debitWallet, InsufficientBalanceError } from './wallet.ts';
 
 function maskKey(keyType: string, value: string): string {
-  if (keyType === 'cpf') {
-    return maskCpf(value);
-  }
-  if (keyType === 'cnpj') {
-    return maskCnpj(value);
-  }
-  if (keyType === 'placa') {
-    return maskPlate(value);
-  }
-  if (keyType === 'telefone') {
-    return maskPhone(value);
-  }
-  const digits = onlyDigits(value);
-  return digits.length >= 4 ? `***${digits.slice(-4)}` : '***';
+  return maskValue(keyType, value);
 }
 
 function validate(entityInput: string, keyTypeInput: string, keyValueInput: string): { entity: string; keyType: string; keyValue: string } {
   const entity = String(entityInput || '').toUpperCase();
   const keyType = String(keyTypeInput || '').toLowerCase();
   let keyValue = String(keyValueInput || '').trim();
-  const { isValidCpf, isValidCnpj, isValidPhone, isValidPlate, isValidRenavam, normalizePhone, normalizePlate } = validators;
+  const { isValidCpf, isValidCnpj, isValidPlate, isValidRenavam, normalizeCnpj, normalizePlate } = validators;
 
   if (entity === 'PF') {
     if (keyType !== 'cpf' || !isValidCpf(keyValue)) {
@@ -43,13 +30,16 @@ function validate(entityInput: string, keyTypeInput: string, keyValueInput: stri
     if (keyType !== 'cnpj' || !isValidCnpj(keyValue)) {
       throw new Error('CNPJ inválido');
     }
-    return { entity, keyType, keyValue: onlyDigits(keyValue) };
+    return { entity, keyType, keyValue: normalizeCnpj(keyValue) };
   }
-  if (entity === 'TELEFONE') {
-    if (keyType !== 'telefone' || !isValidPhone(keyValue)) {
-      throw new Error('Telefone inválido');
+  if (entity === 'DOCUMENTO' && keyType === 'cpf_cnpj') {
+    if (isValidCpf(keyValue)) {
+      return { entity, keyType, keyValue: onlyDigits(keyValue) };
     }
-    return { entity, keyType, keyValue: normalizePhone(keyValue) };
+    if (isValidCnpj(keyValue)) {
+      return { entity, keyType, keyValue: normalizeCnpj(keyValue) };
+    }
+    throw new Error('Informe um CPF ou CNPJ válido');
   }
   if (entity === 'VEICULO') {
     if (keyType === 'placa') {
@@ -80,29 +70,10 @@ function validate(entityInput: string, keyTypeInput: string, keyValueInput: stri
 
 async function callProvider(
   provider: QueryProvider,
-  entity: string,
-  keyType: string,
+  definition: NonNullable<ReturnType<typeof publicQueryFor>>,
   keyValue: string,
-  mode: QueryMode,
-  price: ResolvedPrice,
 ): Promise<ProviderResult> {
-  const options = { serviceName: price.serviceName, path: price.endpoint, dataset: price.datasetKey };
-  if (entity === 'PF') {
-    return provider.queryPfCpf(keyValue, options);
-  }
-  if (entity === 'EMPRESA') {
-    return provider.queryCompanyCnpj(keyValue, options);
-  }
-  if (entity === 'TELEFONE') {
-    return provider.queryPhone(keyValue, options);
-  }
-  if (keyType === 'placa') {
-    return provider.queryVehiclePlate(keyValue, mode === 'full', options);
-  }
-  if (keyType === 'renavam') {
-    throw new Error('Consulta por Renavam exige o CPF do proprietário');
-  }
-  return provider.queryVehicleByCpf(keyValue, options);
+  return provider.queryModule(definition, keyValue);
 }
 
 export interface RunQueryInput {
@@ -116,7 +87,7 @@ export interface RunQueryInput {
 }
 
 export async function runQuery(store: Store, input: RunQueryInput): Promise<Row> {
-  const publicQuery = publicQueryFor(input.entity, input.keyType, input.mode ?? 'basic');
+  const publicQuery = publicQueryFor(input.entity, input.keyType, input.mode ?? 'basic', input.moduleKey);
   if (!publicQuery) {
     throw new Error('Consulta não disponível');
   }
@@ -125,7 +96,7 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
   if (!(await checkRateLimit(store, 'query', input.userId))) {
     throw new PermissionError('Limite de consultas por minuto excedido');
   }
-  const keyHash = await sha256Hex(`${entity}:${keyType}:${mode}:${input.moduleKey ?? ''}:${keyValue}`);
+  const keyHash = await sha256Hex(`${input.userId}:${entity}:${keyType}:${mode}:${input.moduleKey ?? ''}:${keyValue}`);
   const now = new Date().toISOString();
   const cached = await store.selectById('query_cache', keyHash, 'key_hash');
   if (cached && !cached.is_mock && cached.expires_at && new Date(cached.expires_at).getTime() > Date.now()) {
@@ -211,8 +182,8 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
 
   let result: ProviderResult;
   try {
-    const provider = input.provider ?? (price.provider === 'verifica-online' ? new VerificaOnlineAdapter() : new APIBrasilAdapter());
-    result = await callProvider(provider, entity, keyType, keyValue, mode, price);
+    const provider = input.provider ?? new CpfCnpjAdapter();
+    result = await callProvider(provider, publicQuery, keyValue);
   } catch (error) {
     return refund(error instanceof Error ? error.message : 'Falha de comunicação com o provedor');
   }

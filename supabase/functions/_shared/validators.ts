@@ -5,7 +5,7 @@ export function onlyDigits(value: unknown): string {
 function checkDigit(digits: string, weights: number[]): number {
   let total = 0;
   for (let index = 0; index < weights.length; index += 1) {
-    total += Number(digits[index] ?? 0) * weights[index]!;
+    total += (digits.charCodeAt(index) - 48) * weights[index]!;
   }
   const remainder = total % 11;
   return remainder < 2 ? 0 : 11 - remainder;
@@ -22,14 +22,18 @@ export function isValidCpf(value: unknown): boolean {
 }
 
 export function isValidCnpj(value: unknown): boolean {
-  const cnpj = onlyDigits(value);
-  if (cnpj.length !== 14 || cnpj === cnpj[0]!.repeat(14)) {
+  const cnpj = normalizeCnpj(value);
+  if (!/^[A-Z0-9]{12}\d{2}$/.test(cnpj) || /^([A-Z0-9])\1{13}$/.test(cnpj)) {
     return false;
   }
   return (
     checkDigit(cnpj.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) === Number(cnpj[12]) &&
     checkDigit(cnpj.slice(0, 13), [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) === Number(cnpj[13])
   );
+}
+
+export function normalizeCnpj(value: unknown): string {
+  return String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 export function normalizePhone(value: unknown): string {

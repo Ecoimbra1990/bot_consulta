@@ -4,7 +4,13 @@ import type { Row } from './types.ts';
 export function maskValue(keyType: string, value: unknown): string {
   const text = String(value ?? '');
   const digits = onlyDigits(text);
-  if (['cpf', 'cnpj'].includes(keyType) && digits.length >= 4) {
+  if (keyType === 'cpf_cnpj' && text.replace(/[^A-Z0-9]/gi, '').length >= 4) {
+    return `***${text.replace(/[^A-Z0-9]/gi, '').slice(-4)}`;
+  }
+  if (keyType === 'cnpj' && text.replace(/[^A-Z0-9]/gi, '').length === 14) {
+    return `**********${text.replace(/[^A-Z0-9]/gi, '').slice(-4)}`;
+  }
+  if (keyType === 'cpf' && digits.length >= 4) {
     return `***${digits.slice(-4)}`;
   }
   if (keyType === 'placa' && text.length >= 4) {
@@ -25,8 +31,8 @@ export function maskCpf(value: unknown): string {
 }
 
 export function maskCnpj(value: unknown): string {
-  const digits = onlyDigits(value);
-  return digits.length === 14 ? `**.***.***/${digits.slice(8, 12)}-**` : '***';
+  const cnpj = String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return cnpj.length === 14 ? `**.***.***/${cnpj.slice(8, 12)}-**` : '***';
 }
 
 export function maskPhone(value: unknown): string {

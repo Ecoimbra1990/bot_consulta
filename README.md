@@ -1,6 +1,6 @@
 # Bot Consulta (Supabase + Cloudflare Workers)
 
-MVP de consultas via Telegram usando **APIBrasil para Pessoa Física (CPF)** — incluindo parentes, contatos e vínculos —, **Verifica Online para CNPJ e Veículos por placa**, além de **APIBrasil** para Telefone, Renavam e frota por CPF, painel admin web, assinaturas via Mercado Pago e retenção de dados conforme LGPD.
+Consultas via Telegram usando exclusivamente a **CPF.CNPJ API**, com painel administrativo, pagamentos via Mercado Pago e retenção de dados conforme LGPD.
 
 ## Arquitetura
 
@@ -13,7 +13,7 @@ MVP de consultas via Telegram usando **APIBrasil para Pessoa Física (CPF)** —
 
 - `supabase/migrations/`: schema, funções, índices, RLS, cron e seed.
 - `supabase/functions/`: Edge Functions em Deno/TypeScript.
-- `supabase/functions/_shared/`: regras de negócio compartilhadas (crypto, billing, queries, DSR, provider, normalização).
+- `supabase/functions/_shared/`: regras de negócio compartilhadas (crypto, billing, queries, DSR e adapter CPF.CNPJ API).
 - `web/`: SPA administrativa e `wrangler.jsonc` dos Workers Static Assets.
 - `scripts/migrate/`: migração Firestore → Postgres com re-encriptação Fernet → AES-GCM.
 - `tests/`: testes Vitest das regras portadas.
@@ -72,22 +72,20 @@ Se o projeto for Cloudflare Pages clássico, mantenha apenas build/output (`dist
 
 ## Consultas disponíveis
 
-O catálogo público oferece somente consultas completas, com dados exibidos em português e sem máscara:
+O bot oferece apenas os pacotes combinados:
 
-- Pessoa física: APIBrasil em `POST /consulta/cpf/credits` com `tipo=dados-cadastrais`. O dataset `cpf_dados_completos` da Verifica Online não contém parentesco, por isso não é usado.
-- Pessoa jurídica: Verifica Online em `POST /datasets/cnpj_dados_basicos/queries` (docs em https://docs.verifica-online.com.br/docs/verifica-online-api/introducao).
-- Veículos: Verifica Online em `POST /datasets/veicular_completa/queries`.
-- Telefone: APIBrasil em `POST /consulta/cpf-cnpj-pelo-telefone/credits`, enriquecido com `POST /consulta/telefone/credits` (docs em https://doc.apibrasil.io/).
+- CPF: Lookalike (#21), H — relacionamentos (#14), Programas Sociais (#22), CNS (#24), CNH (#29) e Crédito Completo PF + Cadastro Positivo (#315).
+- CNPJ: C (#10).
+- Placa: Bin Nacional Completa (#503) e Leilão Plus (#513).
+- CPF ou CNPJ: Protestos em Cartório Nacional (#303).
 
-Outras combinações (consulta básica, frota por CPF, Renavam por CPF e formatos mascarados) são rejeitadas pelo catálogo, pelo precificador e pelo bot.
+O adapter usa `GET https://api.cpfcnpj.com.br/{token}/{pacote}/{documento}`; a autenticação é o token no caminho da URL, que deve ser mantido secreto e está vinculado ao IP de saída do servidor. Configure `CPF_CNPJ_API_TOKEN` e permita o IP de saída no painel do provedor. CNPJ alfanumérico é enviado em maiúsculas e sem pontuação.
 
-O `sync-api-catalog` lê `GET /datasets` da Verifica Online e preserva o preço real em `api_modules.cost_cents`. Requisições usam `Authorization: Bearer VERIFICA_ONLINE_API_KEY` e `Idempotency-Key` determinística por dia; respostas `processing` são consultadas em `GET /queries/{request_id}` e cobranças `402` viram "saldo insuficiente".
-
-Sem token e com `APIBRASIL_MODE_MOCK=true` em dev, o adapter da APIBrasil retorna dados fictícios; isso é bloqueado em produção.
+Os pacotes 303, 315, 503 e 513 são assíncronos. O webhook confirma o recebimento imediatamente, continua o processamento em background e envia o resultado no chat privado; o bot repete a mesma consulta após 60 segundos, conforme a documentação do provedor. A ação “Sincronizar catálogo” atualiza os saldos dos pacotes pela rota `/saldo/{pacote}`; custos de cobrança no bot podem ser ajustados no painel ou por `PRICE_CPF_CENTS`, `PRICE_CNPJ_CENTS`, `PRICE_FULL_CENTS`, `PRICE_PROTESTOS_CENTS` e `PRICE_CREDITO_CENTS`.
 
 ## LGPD
 
-Consentimento versionado é exigido no `/start`; `/meusdados` exporta os dados do titular e `/excluirmeusdados` abre uma solicitação revisada no painel. O job de retenção remove resultados crus após `RAW_RETENTION_DAYS`, preservando auditoria e registros financeiros. Valide a base legal e a política de privacidade juridicamente antes de produção.
+Consentimento versionado é exigido no `/start`; `/meusdados` exporta os dados do titular e `/excluirmeusdados` abre uma solicitação revisada no painel. Consultas com dados pessoais só podem ser feitas no chat privado do bot. O cache de resultados é isolado por usuário e os resultados crus são removidos após `RAW_RETENTION_DAYS`, preservando auditoria e registros financeiros. Valide a base legal e a política de privacidade juridicamente antes de produção.
 
 ## Testes
 

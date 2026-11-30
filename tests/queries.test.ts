@@ -1,26 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { APIBrasilAdapter } from '../supabase/functions/_shared/provider.ts';
+import type { QueryProvider } from '../supabase/functions/_shared/provider.ts';
+import { normalizeModuleInput } from '../supabase/functions/_shared/modules.ts';
 import { runQuery } from '../supabase/functions/_shared/queries.ts';
 import type { Row } from '../supabase/functions/_shared/types.ts';
 import { InsufficientBalanceError } from '../supabase/functions/_shared/wallet.ts';
 import { MemoryStore } from './helpers/memory-store.ts';
 
-function fakeProvider(): APIBrasilAdapter {
+function fakeProvider(): QueryProvider {
   const result = {
-    provider: 'mock',
+    provider: 'cpfcnpj',
     ok: true,
-    normalized: { nome: 'PESSOA EXEMPLO' },
-    raw: {},
+    normalized: { provider: 'cpfcnpj', data: { nome: 'PESSOA EXEMPLO' } },
+    raw: { status: 1, data: { nome: 'PESSOA EXEMPLO' } },
     error: '',
     cost_cents: 0,
   };
   return {
-    queryPfCpf: vi.fn(async () => result),
-    queryCompanyCnpj: vi.fn(async () => result),
-    queryPhone: vi.fn(async () => result),
-    queryVehiclePlate: vi.fn(async () => result),
-    queryVehicleByCpf: vi.fn(async () => result),
-  } as unknown as APIBrasilAdapter;
+    name: 'cpfcnpj',
+    queryModule: vi.fn(async () => result),
+    packageBalance: vi.fn(async () => 10),
+  };
 }
 
 async function seedUser(store: MemoryStore, id: string, walletBalanceCents = 100_000): Promise<void> {
@@ -47,54 +46,52 @@ describe('execução de consultas', () => {
     await seedUser(store, 'u1');
     const provider = fakeProvider();
     await expect(runQuery(store, { userId: 'u1', entity: 'PF', keyType: 'cpf', keyValue: '11111111111', provider })).rejects.toThrow('CPF inválido');
-    expect(provider.queryPfCpf).not.toHaveBeenCalled();
+    expect(provider.queryModule).not.toHaveBeenCalled();
   });
 
-  it('débita a consulta e reaproveita cache sem nova cobrança', async () => {
+  it('cobra uma consulta, reaproveita o cache do titular e não compartilha resultado entre usuários', async () => {
     const store = new MemoryStore();
     await seedUser(store, 'u1');
+    await seedUser(store, 'u2');
     const provider = fakeProvider();
     const input = { userId: 'u1', entity: 'PF', keyType: 'cpf', keyValue: '52998224725', provider };
     const first = await runQuery(store, input);
     expect(first.status).toBe('completed');
-    expect(first.provider).toBe('mock');
+    expect(first.provider).toBe('cpfcnpj');
     expect(first.charged_cents).toBe(60);
     expect(await balance(store, 'u1')).toBe(99_940);
     const second = await runQuery(store, input);
     expect(second.provider).toBe('cache');
     expect(second.charged_cents).toBe(0);
-    expect(provider.queryPfCpf).toHaveBeenCalledTimes(1);
+    expect(provider.queryModule).toHaveBeenCalledTimes(1);
     expect(await balance(store, 'u1')).toBe(99_940);
-    expect(await store.count('query_results')).toBe(2);
+
+    await runQuery(store, { ...input, userId: 'u2' });
+    expect(provider.queryModule).toHaveBeenCalledTimes(2);
+    expect(await balance(store, 'u2')).toBe(99_940);
+    expect(await store.count('query_results')).toBe(3);
   });
 
-  it('envia service_name e endpoint do catálogo ao provedor', async () => {
+  it('envia para o pacote explicitamente escolhido e aplica seu preço cadastrado', async () => {
     const store = new MemoryStore();
     await seedUser(store, 'u1');
-    await store.insert('api_modules', {
-      module_key: 'pf-cpf',
-      entity: 'PF',
-      key_type: 'cpf',
-      mode: 'full',
-      endpoint: '/consulta/cpf/credits',
-      cost_cents: 34,
-      service_name: 'dados-cadastrais',
-      payload_json: { service_name: 'dados-cadastrais' },
-    });
+    await store.insert('api_modules', normalizeModuleInput({ module_key: 'cpf-h', cost_cents: 34 }));
     const provider = fakeProvider();
+
     const result = await runQuery(store, {
       userId: 'u1',
       entity: 'PF',
       keyType: 'cpf',
       keyValue: '52998224725',
+      moduleKey: 'cpf-h',
       provider,
     });
+
     expect(result.status).toBe('completed');
-    expect(provider.queryPfCpf).toHaveBeenCalledWith('52998224725', {
-      serviceName: 'dados-cadastrais',
-      path: '/consulta/cpf/credits',
-      dataset: '',
-    });
+    expect(provider.queryModule).toHaveBeenCalledWith(
+      expect.objectContaining({ moduleKey: 'cpf-h', packageId: 14 }),
+      '52998224725',
+    );
     expect(result.charged_cents).toBe(70);
   });
 
@@ -117,21 +114,55 @@ describe('execução de consultas', () => {
     const store = new MemoryStore();
     await seedUser(store, 'u1');
     const provider = fakeProvider();
-    vi.mocked(provider.queryPfCpf).mockResolvedValueOnce({
-      provider: 'apibrasil',
+    vi.mocked(provider.queryModule).mockResolvedValueOnce({
+      provider: 'cpfcnpj',
       ok: false,
       normalized: {},
       raw: {},
-      error: 'Saldo insuficiente',
+      error: 'Créditos insuficientes',
       cost_cents: 0,
     });
-    const result = await runQuery(store, { userId: 'u1', entity: 'PF', keyType: 'cpf', keyValue: '52998224725', provider });
+    const result = await runQuery(store, {
+      userId: 'u1',
+      entity: 'PF',
+      keyType: 'cpf',
+      keyValue: '52998224725',
+      provider,
+    });
     expect(result.status).toBe('failed');
-    expect(result.error).toBe('Saldo insuficiente');
+    expect(result.error).toBe('Créditos insuficientes');
     expect(result.charged_cents).toBe(0);
     expect(await balance(store, 'u1')).toBe(100_000);
     const movements = await store.select('wallet_transactions', { eq: { user_id: 'u1' } });
     expect(movements.map((item) => item.kind)).toEqual(['debit', 'refund']);
+  });
+
+  it('valida CPF ou CNPJ para o pacote de protestos', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    const provider = fakeProvider();
+    const result = await runQuery(store, {
+      userId: 'u1',
+      entity: 'DOCUMENTO',
+      keyType: 'cpf_cnpj',
+      keyValue: '52998224725',
+      moduleKey: 'protestos-cartorio-nacional',
+      provider,
+    });
+
+    expect(result.status).toBe('completed');
+    expect(provider.queryModule).toHaveBeenCalledWith(
+      expect.objectContaining({ packageId: 303, entity: 'DOCUMENTO' }),
+      '52998224725',
+    );
+    await expect(runQuery(store, {
+      userId: 'u1',
+      entity: 'DOCUMENTO',
+      keyType: 'cpf_cnpj',
+      keyValue: 'invalid',
+      moduleKey: 'protestos-cartorio-nacional',
+      provider,
+    })).rejects.toThrow('Informe um CPF ou CNPJ válido');
   });
 
   it('bloqueia consulta com saldo insuficiente', async () => {

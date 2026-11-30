@@ -105,6 +105,7 @@ export interface ApiModule {
   endpoint: string | null;
   cost_cents: number;
   balance_cents: number | null;
+  provider_balance: number | null;
   source: string;
   entity: string | null;
   key_type: string | null;
