@@ -165,8 +165,14 @@ export function PaymentsPage() {
       header: 'Usuário',
       render: (payment) => (
         <div>
-          <div className="font-medium text-white">{nameById.get(payment.user_id) ?? payment.user_id.slice(0, 8)}</div>
-          <div className="text-xs text-slate-400">{emailById.get(payment.user_id) ?? '-'}</div>
+          <div className="font-medium text-white">
+            {payment.user_id
+              ? nameById.get(payment.user_id) ?? payment.user_id.slice(0, 8)
+              : 'Sem usuário'}
+          </div>
+          <div className="text-xs text-slate-400">
+            {payment.user_id ? emailById.get(payment.user_id) ?? '-' : '-'}
+          </div>
         </div>
       ),
     },

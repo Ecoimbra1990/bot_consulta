@@ -42,7 +42,7 @@ export interface Subscription {
 
 export interface Payment {
   id: string;
-  user_id: string;
+  user_id: string | null;
   plan_id: string;
   subscription_id: string | null;
   provider: string;
