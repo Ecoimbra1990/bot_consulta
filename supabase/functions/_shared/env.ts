@@ -143,14 +143,15 @@ export function validateRuntime(profile: RuntimeProfile = 'full'): void {
   }
 
   if (profile !== 'admin') {
-    if (config.secretKey === 'change-me') {
+    const hasEncryptionKey = Boolean(config.encryptionKeys || config.fernetKey);
+    if (!hasEncryptionKey && config.secretKey === 'change-me') {
       missing.push('SECRET_KEY');
     }
     if (config.encryptionKeys && !isValidEncryptionKeyList(config.encryptionKeys)) {
       missing.push('ENCRYPTION_KEYS inválido');
     }
-    if (!config.encryptionKeys && !config.fernetKey) {
-      missing.push('ENCRYPTION_KEYS ou FERNET_KEY');
+    if (!hasEncryptionKey && !config.secretKey) {
+      missing.push('ENCRYPTION_KEYS, FERNET_KEY ou SECRET_KEY');
     }
   }
 

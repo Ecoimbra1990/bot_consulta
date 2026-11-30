@@ -1461,15 +1461,15 @@ Deno.serve(async (request: Request) => {
   if (request.method !== 'POST') {
     return Response.json({ ok: false, error: 'method not allowed' }, { status: 405 });
   }
+  const secret = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
+  if (!secret || secret !== config.telegram.webhookSecret || config.telegram.webhookSecret === 'change-me') {
+    return Response.json({ ok: false, error: 'invalid secret' }, { status: 401 });
+  }
   try {
     validateRuntime('telegram');
   } catch (error) {
     console.error('Telegram runtime configuration invalid', error);
     return Response.json({ ok: false, error: 'bot configuration invalid' }, { status: 503 });
-  }
-  const secret = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
-  if (!secret || secret !== config.telegram.webhookSecret) {
-    return Response.json({ ok: false, error: 'invalid secret' }, { status: 401 });
   }
   try {
     return await handleUpdate(request);

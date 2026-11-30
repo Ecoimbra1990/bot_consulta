@@ -43,7 +43,7 @@ Senhas bcrypt não são importáveis: recrie o usuário admin pelo Auth Admin AP
 ### Supabase
 
 1. `supabase link --project-ref SEU_PROJECT_REF` e `supabase db push`.
-2. Configure os segredos com `supabase secrets set NOME=valor` para as variáveis de runtime do `.env.example`, incluindo `APP_ENV=production`, `SECRET_KEY`, `ENCRYPTION_KEYS` (ou `FERNET_KEY`), os tokens dos provedores, `MERCADOPAGO_PAYER_EMAIL`, `CRON_SECRET` e `ALLOWED_ORIGINS` para o domínio do painel. `APP_ENV=dev` só é aceito com Supabase local; em produção, a inicialização do webhook falha se faltarem segredos obrigatórios.
+2. Configure os segredos com `supabase secrets set NOME=valor` para as variáveis de runtime do `.env.example`, incluindo `APP_ENV=production`, `ENCRYPTION_KEYS` (ou `FERNET_KEY`; `SECRET_KEY` é o fallback legado), os tokens dos provedores, `MERCADOPAGO_PAYER_EMAIL`, `CRON_SECRET` e `ALLOWED_ORIGINS` para o domínio do painel. `APP_ENV` é opcional e assume `production`; `APP_ENV=dev` só é aceito com Supabase local.
 3. Registre `project_url` e o mesmo valor de `CRON_SECRET` como `cron_secret_key` no Vault para os jobs pg_cron. Chamadas manuais ao endpoint `sync-api-catalog` também exigem `apikey: CRON_SECRET` ou `x-cron-secret: CRON_SECRET`.
 4. Faça deploy das funções:
    - `supabase functions deploy health`
