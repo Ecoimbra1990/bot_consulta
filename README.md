@@ -18,6 +18,8 @@ Consultas via Telegram usando adapters da **CPF.CNPJ API** e da **APIBrasil**, c
 - `scripts/migrate/`: migração Firestore → Postgres com re-encriptação Fernet → AES-GCM.
 - `tests/`: testes Vitest das regras portadas.
 
+Firebase não é usado para hospedar ou executar o bot. O SDK Firebase permanece somente no importador pontual do Firestore em `scripts/migrate/`.
+
 ## Setup local
 
 1. Instale Node 20+, npm, Docker e Supabase CLI.
