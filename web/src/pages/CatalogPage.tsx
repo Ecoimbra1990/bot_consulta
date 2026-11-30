@@ -294,27 +294,27 @@ export function CatalogPage() {
   const moduleColumns: TableColumn<ApiModule>[] = [
     {
       header: 'Módulo',
-      className: 'min-w-[220px]',
+      className: 'w-[18%]',
       render: (module) => (
         <div className="min-w-0">
           <div className="break-words font-medium text-white">
             {module.label || (isPublicModuleKey(module.module_key) ? publicModuleLabels[module.module_key!] : module.module_key)}
           </div>
-          <div className="text-[10px] text-slate-400">
+          <div className="break-words text-[10px] text-slate-400">
             {module.source === 'apibrasil' ? 'APIBrasil' : 'CPF.CNPJ'} · {module.service_name ?? module.module_key}
           </div>
         </div>
       ),
     },
-    { header: 'Grupo', className: 'min-w-[130px]', render: (module) => module.category ?? '-' },
+    { header: 'Grupo', className: 'w-[11%]', render: (module) => module.category ?? '-' },
     {
       header: 'Custo API',
-      className: 'min-w-[100px] whitespace-nowrap',
+      className: 'w-[8%]',
       render: (module) => formatCurrency(module.cost_cents),
     },
     {
       header: 'Margem bruta',
-      className: 'min-w-[110px] whitespace-nowrap',
+      className: 'w-[8%]',
       render: (module) => {
         const margin = Number(module.margin_percent);
         return Number.isFinite(margin)
@@ -324,7 +324,7 @@ export function CatalogPage() {
     },
     {
       header: 'Sugestão cobrança',
-      className: 'min-w-[145px] whitespace-nowrap',
+      className: 'w-[11%]',
       render: (module) => {
         const price = calculatedPrice(module);
         return price ? formatCurrency(price.priceCents) : '-';
@@ -332,7 +332,7 @@ export function CatalogPage() {
     },
     {
       header: 'Lucro bruto',
-      className: 'min-w-[115px] whitespace-nowrap',
+      className: 'w-[9%]',
       render: (module) => {
         const price = calculatedPrice(module);
         return price ? `+${formatCurrency(price.profitCents)}` : '-';
@@ -340,12 +340,12 @@ export function CatalogPage() {
     },
     {
       header: 'Saldo no provedor',
-      className: 'min-w-[120px] whitespace-nowrap',
-      render: (module) => module.provider_balance ?? '-',
+      className: 'w-[10%]',
+      render: (module) => <span className="break-words">{module.provider_balance ?? '-'}</span>,
     },
     {
       header: 'Telegram',
-      className: 'min-w-[95px]',
+      className: 'w-[7%]',
       render: (module) => {
         if (!isPublicModuleKey(module.module_key)) {
           return 'Indisponível';
@@ -355,12 +355,12 @@ export function CatalogPage() {
     },
     {
       header: 'Atualizado',
-      className: 'min-w-[140px] whitespace-nowrap',
+      className: 'w-[8%]',
       render: (module) => formatDateTime(module.updated_at),
     },
     {
       header: 'Ações',
-      className: 'min-w-[110px]',
+      className: 'w-[10%]',
       render: (module) => (
         <RowActions
           disabled={savingId === module.module_key}
@@ -428,7 +428,7 @@ export function CatalogPage() {
             {availableModules.length === 0 && (
               <p className="text-xs text-slate-500">Todos os módulos integrados já estão cadastrados.</p>
             )}
-            <Table columns={moduleColumns} rows={modules} rowKey={(module) => module.module_key} />
+            <Table columns={moduleColumns} rows={modules} rowKey={(module) => module.module_key} fit />
           </section>
           <section className="space-y-4">
             <div>
