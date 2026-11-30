@@ -40,7 +40,8 @@ describe('módulos gerenciados pelo administrador', () => {
       label: 'CPF admin',
       entity: 'PF',
       key_type: 'cpf',
-      source: 'verifica-online',
+      source: 'apibrasil',
+      endpoint: '/consulta/cpf/credits',
       cost_cents: 50,
     }));
     await store.insert('api_modules', {
@@ -71,6 +72,7 @@ describe('módulos gerenciados pelo administrador', () => {
       key_type: 'placa',
       mode: 'basic',
       source: 'verifica-online',
+      dataset_key: 'consulta_placa',
       cost_cents: 50,
     }));
     await store.insert('api_modules', normalizeModuleInput({
@@ -86,7 +88,7 @@ describe('módulos gerenciados pelo administrador', () => {
     const modules = await activeModules(store);
 
     expect(modules.map((module) => module.moduleKey)).toEqual(['placa-completa']);
-    expect(modules[0].label).toBe('Veículo (placa completa)');
+    expect(modules[0].label).toBe('Veículos (completo)');
   });
 
   it('resolve preço e dataset de um módulo cadastrado pelo administrador', async () => {
@@ -110,24 +112,46 @@ describe('módulos gerenciados pelo administrador', () => {
     expect(price.source).toBe('catalog');
   });
 
-  it('aceita o módulo Renavam na consulta da frota por CPF', async () => {
+  it('oferece somente as quatro consultas completas em português', async () => {
     const store = new MemoryStore();
-    await store.insert('api_modules', normalizeModuleInput({
-      module_key: 'renavam',
-      label: 'Renavam',
-      entity: 'VEICULO',
-      key_type: 'renavam',
-      mode: 'full',
-      source: 'apibrasil',
-      endpoint: '/consulta/veiculos/frota',
-      service_name: 'frota-pf',
-      cost_cents: 200,
-    }));
+    const modules = [
+      ['pf-cpf', 'PF', 'cpf', 'apibrasil', '/consulta/cpf/credits'],
+      ['cnpj', 'EMPRESA', 'cnpj', 'verifica-online', '/datasets/cnpj_dados_basicos/queries'],
+      ['placa-completa', 'VEICULO', 'placa', 'verifica-online', '/datasets/veicular_completa/queries'],
+      ['telefone', 'TELEFONE', 'telefone', 'apibrasil', '/consulta/cpf-cnpj-pelo-telefone/credits'],
+      ['frota-cpf', 'VEICULO_FROTA', 'cpf', 'apibrasil', '/consulta/veiculos/credits'],
+      ['renavam', 'VEICULO', 'renavam', 'apibrasil', '/consulta/veiculos/credits'],
+    ] as const;
+    for (const [moduleKey, entity, keyType, source, endpoint] of modules) {
+      await store.insert('api_modules', normalizeModuleInput({
+        module_key: moduleKey,
+        label: moduleKey,
+        entity,
+        key_type: keyType,
+        mode: 'full',
+        source,
+        endpoint,
+        cost_cents: 100,
+      }));
+    }
 
-    const price = await resolvePrice(store, 'VEICULO', 'cpf', 'full', 'renavam');
+    const active = await activeModules(store);
 
-    expect(price.moduleKey).toBe('renavam');
-    expect(price.serviceName).toBe('frota-pf');
-    expect(price.costCents).toBe(200);
+    expect(active.map((module) => module.label)).toEqual([
+      'Pessoa física (completa)',
+      'Pessoa jurídica (completa)',
+      'Veículos (completo)',
+      'Consultar telefone (proprietário)',
+    ]);
+    expect(active.map((module) => module.source)).toEqual([
+      'apibrasil',
+      'verifica-online',
+      'verifica-online',
+      'apibrasil',
+    ]);
+  });
+
+  it('bloqueia consultas fora das quatro opções', async () => {
+    await expect(resolvePrice(new MemoryStore(), 'VEICULO', 'cpf', 'full', 'renavam')).rejects.toThrow('Consulta não disponível');
   });
 });

@@ -1,6 +1,14 @@
 import { config } from './env.ts';
-import { activeModules, isCompleteModule, modulePreferenceRank } from './modules.ts';
-import type { Row, Store } from './types.ts';
+import {
+  activeModules,
+  isCompleteModule,
+  isPublicModule,
+  modulePreferenceRank,
+  preferredProviderFor,
+  publicQueryFor,
+  PUBLIC_QUERY_DEFINITIONS,
+} from './modules.ts';
+import type { Store } from './types.ts';
 
 function configuredPrice(name: string, fallback: number): number {
   const parsed = Number.parseInt(envPrice(name, fallback), 10);
@@ -29,27 +37,25 @@ export type QueryMode = 'basic' | 'full';
 
 const FALLBACK_PRICES: Record<string, number> = {
   'PF:cpf:basic': configuredPrice('CPF', 60),
+  'PF:cpf:full': configuredPrice('CPF', 60),
   'EMPRESA:cnpj:basic': configuredPrice('CNPJ', 25),
+  'EMPRESA:cnpj:full': configuredPrice('CNPJ', 25),
   'TELEFONE:telefone:basic': configuredPrice('PHONE', 60),
+  'TELEFONE:telefone:full': configuredPrice('PHONE', 60),
   'VEICULO:placa:basic': configuredPrice('FULL', 300),
   'VEICULO:placa:full': configuredPrice('FULL', 300),
-  'VEICULO:renavam:basic': configuredPrice('FULL', 300),
-  'VEICULO:cpf:basic': configuredPrice('FULL', 300),
-  'VEICULO_FROTA:cpf:basic': configuredPrice('FULL', 300),
 };
 
 const MODULE_KEYS: Record<string, string> = {
   'PF:cpf:basic': 'pf-cpf',
+  'PF:cpf:full': 'pf-cpf',
   'EMPRESA:cnpj:basic': 'cnpj',
+  'EMPRESA:cnpj:full': 'cnpj',
   'TELEFONE:telefone:basic': 'telefone',
+  'TELEFONE:telefone:full': 'telefone',
   'VEICULO:placa:basic': 'placa-completa',
   'VEICULO:placa:full': 'placa-completa',
-  'VEICULO:renavam:basic': 'renavam',
-  'VEICULO:cpf:basic': 'frota-cpf',
-  'VEICULO_FROTA:cpf:basic': 'frota-cpf',
 };
-
-const VERIFICA_MODULES = new Set(['cnpj', 'placa-basica', 'placa-completa']);
 
 const PF_CPF_SERVICE_NAME = 'dados-cadastrais';
 
@@ -57,10 +63,26 @@ const DEFAULT_SERVICE_NAMES: Record<string, string> = {
   'pf-cpf': PF_CPF_SERVICE_NAME,
   cnpj: 'cnpj_dados_basicos',
   telefone: 'cpf-cnpj-pelo-telefone',
-  'placa-basica': 'consulta_placa',
-  'placa-completa': 'veicular-360',
-  renavam: 'frota-pf',
-  'frota-cpf': 'frota-pf',
+  'placa-completa': 'veicular_completa',
+};
+
+const PUBLIC_ENDPOINTS: Record<string, string> = {
+  'PF:cpf': config.apiBrasil.pfPath,
+  'EMPRESA:cnpj': '/datasets/cnpj_dados_basicos/queries',
+  'VEICULO:placa': '/datasets/veicular_completa/queries',
+  'TELEFONE:telefone': config.apiBrasil.phonePath,
+};
+
+const PUBLIC_SERVICES: Record<string, string> = {
+  'PF:cpf': PF_CPF_SERVICE_NAME,
+  'EMPRESA:cnpj': 'cnpj_dados_basicos',
+  'VEICULO:placa': 'veicular_completa',
+  'TELEFONE:telefone': 'cpf-cnpj-pelo-telefone',
+};
+
+const PUBLIC_DATASETS: Record<string, string> = {
+  'EMPRESA:cnpj': 'cnpj_dados_basicos',
+  'VEICULO:placa': 'veicular_completa',
 };
 
 export type QueryProviderName = 'verifica-online' | 'apibrasil';
@@ -77,18 +99,18 @@ export interface ResolvedPrice {
 }
 
 export function moduleKeyFor(entity: string, keyType: string, mode: QueryMode): string {
+  const publicQuery = publicQueryFor(entity, keyType, mode);
+  if (publicQuery) {
+    return publicQuery.moduleKey;
+  }
   return MODULE_KEYS[`${entity}:${keyType}:${mode}`] ?? MODULE_KEYS[`${entity}:${keyType}:basic`] ?? `${entity}-${keyType}`;
 }
 
 export function endpointFor(entity: string, keyType: string, mode: QueryMode): string {
-  const api = config.apiBrasil;
-  const key = moduleKeyFor(entity, keyType, mode);
-  if (key === 'pf-cpf') return api.pfPath;
-  if (key === 'cnpj') return '/datasets/cnpj_dados_basicos/queries';
-  if (key === 'placa-basica') return '/datasets/consulta_placa/queries';
-  if (key === 'placa-completa') return '/datasets/veicular_completa/queries';
-  if (key === 'telefone') return api.phonePath;
-  if (key === 'renavam' || key === 'frota-cpf') return api.vehicleFleetPath;
+  const publicQuery = publicQueryFor(entity, keyType, mode);
+  if (publicQuery) {
+    return PUBLIC_ENDPOINTS[`${publicQuery.entity}:${publicQuery.keyType}`] ?? '';
+  }
   return '';
 }
 
@@ -104,19 +126,6 @@ function normalizeEndpoint(value: unknown): string {
   }
 }
 
-function datasetFromEndpoint(endpoint: string): string {
-  const match = endpoint.match(/\/datasets\/([a-z0-9_-]+)\/queries/i);
-  return match ? match[1].toLowerCase() : '';
-}
-
-function rowServiceName(row: Row | undefined, moduleKey: string): string {
-  const payload = row?.payload_json !== null && typeof row?.payload_json === 'object'
-    ? row?.payload_json as Row
-    : {};
-  const service = String(row?.service_name ?? payload.service_name ?? payload.tipo ?? '').trim();
-  return service || DEFAULT_SERVICE_NAMES[moduleKey] || '';
-}
-
 export function fallbackPriceFor(entity: string, keyType: string, mode: QueryMode = 'basic'): number {
   return FALLBACK_PRICES[`${entity}:${keyType}:${mode}`] ?? FALLBACK_PRICES[`${entity}:${keyType}:basic`] ?? 60;
 }
@@ -128,8 +137,17 @@ export async function resolvePrice(
   mode: QueryMode = 'basic',
   preferredModuleKey?: string,
 ): Promise<ResolvedPrice> {
-  const canonicalKey = moduleKeyFor(entity, keyType, mode);
-  const endpoint = endpointFor(entity, keyType, mode);
+  const publicQuery = publicQueryFor(entity, keyType, mode);
+  if (!publicQuery) {
+    throw new Error('Consulta não disponível');
+  }
+  const canonicalKey = publicQuery.moduleKey;
+  const queryMode = publicQuery.mode;
+  const endpoint = endpointFor(entity, keyType, queryMode);
+  const pair = `${publicQuery.entity}:${publicQuery.keyType}`;
+  const provider = (preferredProviderFor(entity, keyType) || 'apibrasil') as QueryProviderName;
+  const serviceName = PUBLIC_SERVICES[pair] ?? DEFAULT_SERVICE_NAMES[canonicalKey] ?? '';
+  const datasetKey = PUBLIC_DATASETS[pair] ?? '';
   const rows = await store.select('api_modules', { limit: 500 });
   const completeRows = rows.filter(isCompleteModule);
   if (rows.length > 0 && completeRows.length === 0) {
@@ -145,51 +163,18 @@ export async function resolvePrice(
         .filter((item) => String(item.entity ?? entity).toUpperCase() === entity.toUpperCase()
           && String(item.key_type ?? keyType).toLowerCase() === keyType.toLowerCase())
         .sort((left, right) => modulePreferenceRank(left) - modulePreferenceRank(right))[0];
-  if (preferredModuleKey && row) {
-    if (row.active === false) {
-      throw new Error(`Módulo ${preferredModuleKey} está inativo`);
-    }
-    if (!isCompleteModule(row)) {
-      throw new Error(`Módulo ${preferredModuleKey} não fornece dados completos e sem máscara`);
-    }
-    const rowEntity = String(row.entity ?? entity).toUpperCase();
-    const rowKeyType = String(row.key_type ?? keyType).toLowerCase();
-    const rowMode = String(row.mode ?? 'basic').toLowerCase() === 'full' ? 'full' : 'basic';
-    const requestedKeyType = keyType.toLowerCase();
-    const renavamViaCpf = entity.toUpperCase() === 'VEICULO' && rowKeyType === 'renavam' && requestedKeyType === 'cpf';
-    if (rowEntity !== entity.toUpperCase() || (rowKeyType !== requestedKeyType && !renavamViaCpf) || rowMode !== mode) {
-      throw new Error(`Módulo ${preferredModuleKey} não corresponde à consulta solicitada`);
-    }
+  if (preferredModuleKey && row && !isPublicModule(row)) {
+    throw new Error(`Módulo ${preferredModuleKey} não fornece uma consulta completa disponível`);
   }
   const moduleKey = preferredModuleKey ?? canonicalKey;
   const costCents = Math.max(0, Number.parseInt(String(row?.cost_cents ?? 0), 10) || 0);
-  const fallback = fallbackPriceFor(entity, keyType, mode);
-  const pfCpf = entity.toUpperCase() === 'PF' && keyType.toLowerCase() === 'cpf';
-  const catalogEndpoint = normalizeEndpoint(row?.endpoint);
-  const selectedEndpoint = pfCpf
-    ? (catalogEndpoint.startsWith('/consulta/') ? catalogEndpoint : endpoint)
-    : catalogEndpoint || endpoint;
-  const serviceName = pfCpf && row?.source !== 'apibrasil'
-    ? PF_CPF_SERVICE_NAME
-    : rowServiceName(row, moduleKey);
-  const payload = row?.payload_json !== null && typeof row?.payload_json === 'object' ? row?.payload_json as Row : {};
-  const datasetKey = pfCpf
-    ? ''
-    : String(row?.dataset_key ?? payload.dataset_key ?? '').trim()
-      || datasetFromEndpoint(selectedEndpoint)
-      || DEFAULT_SERVICE_NAMES[moduleKey]
-      || '';
-  const provider: QueryProviderName = pfCpf
-    ? 'apibrasil'
-    : row?.source === 'verifica-online' || (!row && VERIFICA_MODULES.has(moduleKey))
-      ? 'verifica-online'
-      : 'apibrasil';
+  const fallback = fallbackPriceFor(entity, keyType, queryMode);
 
   if (costCents > 0) {
     const withMargin = Math.ceil((costCents * config.pricingMultiplier) / 10) * 10;
     return {
       moduleKey,
-      endpoint: selectedEndpoint,
+      endpoint,
       serviceName,
       datasetKey,
       provider,
@@ -201,7 +186,7 @@ export async function resolvePrice(
 
   return {
     moduleKey,
-    endpoint: selectedEndpoint,
+    endpoint,
     serviceName,
     datasetKey,
     provider,
@@ -231,15 +216,9 @@ export async function priceTable(store: Store): Promise<string> {
   const modules = await activeModules(store);
   const lines = ['Tabela de preços (descontados do seu saldo):'];
   if (modules.length === 0) {
-    const entries: Array<[string, string, string, QueryMode]> = [
-      ['CNPJ', 'EMPRESA', 'cnpj', 'basic'],
-      ['CPF', 'PF', 'cpf', 'basic'],
-      ['Telefone', 'TELEFONE', 'telefone', 'basic'],
-      ['Veículo (placa completa)', 'VEICULO', 'placa', 'full'],
-    ];
-    for (const [label, entity, keyType, mode] of entries) {
-      const price = await resolvePrice(store, entity, keyType, mode);
-      lines.push(`${label}: ${formatMoney(price.priceCents)}`);
+    for (const definition of PUBLIC_QUERY_DEFINITIONS) {
+      const price = await resolvePrice(store, definition.entity, definition.keyType, definition.mode, definition.moduleKey);
+      lines.push(`${definition.label}: ${formatMoney(price.priceCents)}`);
     }
   } else {
     for (const module of modules) {

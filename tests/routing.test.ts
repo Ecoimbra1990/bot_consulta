@@ -30,12 +30,24 @@ describe('seleção automática de provedor', () => {
     const store = new MemoryStore();
     await store.insert('users', { id: 'u1', wallet_balance_cents: 100_000, status: 'active' });
     await store.insert('api_modules', {
-      module_key: 'pf-cpf',
+      module_key: 'pf-cpf-antigo',
+      entity: 'PF',
+      key_type: 'cpf',
       endpoint: '/datasets/cpf_dados_completos/queries',
       cost_cents: 399,
       service_name: 'cpf_dados_completos',
       source: 'verifica-online',
       payload_json: { dataset_key: 'cpf_dados_completos' },
+    });
+    await store.insert('api_modules', {
+      module_key: 'pf-cpf',
+      entity: 'PF',
+      key_type: 'cpf',
+      mode: 'full',
+      endpoint: '/consulta/cpf/credits',
+      cost_cents: 399,
+      service_name: 'dados-cadastrais',
+      source: 'apibrasil',
     });
 
     const result = await runQuery(store, {

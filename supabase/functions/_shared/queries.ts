@@ -3,6 +3,7 @@ import * as validators from './validators.ts';
 import { onlyDigits } from './validators.ts';
 import { maskCnpj, maskCpf, maskPhone, maskPlate } from './masking.ts';
 import { checkRateLimit } from './rate-limit.ts';
+import { publicQueryFor } from './modules.ts';
 import { APIBrasilAdapter, VerificaOnlineAdapter, type QueryProvider } from './provider.ts';
 import { assertSafeMargin, resolvePrice, type QueryMode, type ResolvedPrice } from './pricing.ts';
 import { getRuntimeSettings } from './settings.ts';
@@ -115,7 +116,11 @@ export interface RunQueryInput {
 }
 
 export async function runQuery(store: Store, input: RunQueryInput): Promise<Row> {
-  const mode = input.mode ?? 'basic';
+  const publicQuery = publicQueryFor(input.entity, input.keyType, input.mode ?? 'basic');
+  if (!publicQuery) {
+    throw new Error('Consulta não disponível');
+  }
+  const mode = publicQuery.mode;
   const { entity, keyType, keyValue } = validate(input.entity, input.keyType, input.keyValue);
   if (!(await checkRateLimit(store, 'query', input.userId))) {
     throw new PermissionError('Limite de consultas por minuto excedido');

@@ -1,5 +1,5 @@
 import { config } from './env.ts';
-import { CATALOG_MODULE_DEFAULTS, isCompleteDataset, isCompleteService } from './modules.ts';
+import { CATALOG_MODULE_DEFAULTS, isCompleteDataset, isCompleteService, PUBLIC_QUERY_DEFINITIONS } from './modules.ts';
 import type { Row, Store } from './types.ts';
 
 interface FoundValue {
@@ -63,7 +63,7 @@ function text(value: unknown, fallback = ''): string {
   return value === null || value === undefined ? fallback : String(value).trim();
 }
 
-const CANONICAL_MODULE_KEYS = new Set(['pf-cpf', 'cnpj', 'telefone', 'placa-basica', 'placa-completa', 'frota-cpf', 'renavam']);
+const CANONICAL_MODULE_KEYS = new Set(PUBLIC_QUERY_DEFINITIONS.map((definition) => definition.moduleKey));
 
 const VERIFICA_MODULE_KEYS: Record<string, string> = {
   cnpj_dados_basicos: 'cnpj',
@@ -75,9 +75,8 @@ interface BenefitRule {
   preferred: string[];
 }
 
-const BASIC_PLATE_SERVICES: string[] = [];
-
 const FULL_PLATE_SERVICES = [
+  'veicular_completa',
   'veicular-360',
   'proprietario-atual-v2',
   'csv-renainf-renajud-bin-proprietario',
@@ -85,13 +84,10 @@ const FULL_PLATE_SERVICES = [
 ];
 
 const BENEFIT_RULES: BenefitRule[] = [
-  { canonicalKey: 'pf-cpf', preferred: ['dados-cadastrais'] },
-  { canonicalKey: 'cnpj', preferred: ['cnpj'] },
-  { canonicalKey: 'telefone', preferred: ['cpf-cnpj-pelo-telefone'] },
-  { canonicalKey: 'placa-basica', preferred: BASIC_PLATE_SERVICES },
+  { canonicalKey: 'pf-cpf', preferred: ['dados-cadastrais', 'cpf-completo'] },
+  { canonicalKey: 'cnpj', preferred: ['cnpj', 'cnpj_dados_basicos'] },
+  { canonicalKey: 'telefone', preferred: ['cpf-cnpj-pelo-telefone', 'busca-cadastral-por-telefone'] },
   { canonicalKey: 'placa-completa', preferred: FULL_PLATE_SERVICES },
-  { canonicalKey: 'frota-cpf', preferred: ['frota-pf'] },
-  { canonicalKey: 'renavam', preferred: ['frota-pf'] },
 ];
 
 const SERVICE_ENDPOINTS: Record<string, string> = {
@@ -159,11 +155,9 @@ function canonicalModuleKey(...values: unknown[]): string {
 
 function canonicalEndpoint(moduleKey: string): string {
   if (moduleKey === 'pf-cpf') return config.apiBrasil.pfPath;
-  if (moduleKey === 'cnpj') return config.apiBrasil.companyPath;
+  if (moduleKey === 'cnpj') return '/datasets/cnpj_dados_basicos/queries';
   if (moduleKey === 'telefone') return config.apiBrasil.phonePath;
-  if (moduleKey === 'placa-basica') return config.apiBrasil.vehiclePlatePath;
-  if (moduleKey === 'placa-completa') return config.apiBrasil.vehicleFullPath || config.apiBrasil.vehiclePlatePath;
-  if (moduleKey === 'frota-cpf' || moduleKey === 'renavam') return config.apiBrasil.vehicleFleetPath;
+  if (moduleKey === 'placa-completa') return '/datasets/veicular_completa/queries';
   return '';
 }
 
@@ -392,6 +386,16 @@ export async function syncApiCatalog(store: Store): Promise<CatalogSyncResult> {
 
   for (const row of selected.values()) {
     await store.upsert('api_modules', row, 'module_key');
+  }
+
+  for (const row of await store.select('api_modules', { limit: 500 })) {
+    const moduleKey = String(row.module_key);
+    if (!CANONICAL_MODULE_KEYS.has(moduleKey) && row.active !== false) {
+      await store.update('api_modules', moduleKey, {
+        active: false,
+        updated_at: new Date().toISOString(),
+      }, 'module_key');
+    }
   }
 
   const modules = selected.size;

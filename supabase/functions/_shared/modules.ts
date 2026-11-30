@@ -3,6 +3,31 @@ import type { Row, Store } from './types.ts';
 export const MODULE_ENTITIES = ['PF', 'EMPRESA', 'TELEFONE', 'VEICULO', 'VEICULO_FROTA'];
 export const MODULE_SOURCES = ['verifica-online', 'apibrasil'];
 
+export type QueryMode = 'basic' | 'full';
+
+export interface PublicQueryDefinition {
+  moduleKey: string;
+  label: string;
+  entity: string;
+  keyType: string;
+  mode: QueryMode;
+  menuOrder: number;
+}
+
+export const PUBLIC_QUERY_DEFINITIONS: PublicQueryDefinition[] = [
+  { moduleKey: 'pf-cpf', label: 'Pessoa física (completa)', entity: 'PF', keyType: 'cpf', mode: 'full', menuOrder: 10 },
+  { moduleKey: 'cnpj', label: 'Pessoa jurídica (completa)', entity: 'EMPRESA', keyType: 'cnpj', mode: 'full', menuOrder: 20 },
+  { moduleKey: 'placa-completa', label: 'Veículos (completo)', entity: 'VEICULO', keyType: 'placa', mode: 'full', menuOrder: 30 },
+  { moduleKey: 'telefone', label: 'Consultar telefone (proprietário)', entity: 'TELEFONE', keyType: 'telefone', mode: 'full', menuOrder: 40 },
+];
+
+const PUBLIC_QUERY_PROVIDERS: Record<string, string> = {
+  'PF:cpf': 'apibrasil',
+  'EMPRESA:cnpj': 'verifica-online',
+  'VEICULO:placa': 'verifica-online',
+  'TELEFONE:telefone': 'apibrasil',
+};
+
 const KEY_TYPES: Record<string, string[]> = {
   PF: ['cpf'],
   EMPRESA: ['cnpj'],
@@ -14,24 +39,21 @@ const KEY_TYPES: Record<string, string[]> = {
 export interface CatalogModuleDefault {
   entity: string;
   keyType: string;
-  mode: 'basic' | 'full';
+  mode: QueryMode;
   datasetKey: string;
   serviceName: string;
   menuOrder: number;
 }
 
 export const CATALOG_MODULE_DEFAULTS: Record<string, CatalogModuleDefault> = {
-  'pf-cpf': { entity: 'PF', keyType: 'cpf', mode: 'basic', datasetKey: '', serviceName: 'dados-cadastrais', menuOrder: 10 },
-  cnpj: { entity: 'EMPRESA', keyType: 'cnpj', mode: 'basic', datasetKey: 'cnpj_dados_basicos', serviceName: 'cnpj', menuOrder: 20 },
-  telefone: { entity: 'TELEFONE', keyType: 'telefone', mode: 'basic', datasetKey: '', serviceName: 'cpf-cnpj-pelo-telefone', menuOrder: 30 },
-  'placa-basica': { entity: 'VEICULO', keyType: 'placa', mode: 'basic', datasetKey: 'consulta_placa', serviceName: 'consulta-placa', menuOrder: 40 },
-  'placa-completa': { entity: 'VEICULO', keyType: 'placa', mode: 'full', datasetKey: 'veicular_completa', serviceName: 'veicular-360', menuOrder: 50 },
-  'frota-cpf': { entity: 'VEICULO_FROTA', keyType: 'cpf', mode: 'basic', datasetKey: '', serviceName: 'frota-pf', menuOrder: 60 },
-  renavam: { entity: 'VEICULO', keyType: 'renavam', mode: 'full', datasetKey: '', serviceName: 'frota-pf', menuOrder: 70 },
+  'pf-cpf': { entity: 'PF', keyType: 'cpf', mode: 'full', datasetKey: '', serviceName: 'dados-cadastrais', menuOrder: 10 },
+  cnpj: { entity: 'EMPRESA', keyType: 'cnpj', mode: 'full', datasetKey: 'cnpj_dados_basicos', serviceName: 'cnpj_dados_basicos', menuOrder: 20 },
+  'placa-completa': { entity: 'VEICULO', keyType: 'placa', mode: 'full', datasetKey: 'veicular_completa', serviceName: 'veicular_completa', menuOrder: 30 },
+  telefone: { entity: 'TELEFONE', keyType: 'telefone', mode: 'full', datasetKey: '', serviceName: 'cpf-cnpj-pelo-telefone', menuOrder: 40 },
 };
 
 const COMPLETE_SERVICES: Record<string, string[]> = {
-  PF: ['cpf-completo', 'cpf_dados_completos', 'dados-cadastrais'],
+  PF: ['cpf-completo', 'dados-cadastrais'],
   EMPRESA: ['cnpj', 'cnpj_dados_basicos', 'cnpj-dados-completos'],
   TELEFONE: ['cpf-cnpj-pelo-telefone', 'busca-cadastral-por-telefone'],
   VEICULO: [
@@ -40,13 +62,11 @@ const COMPLETE_SERVICES: Record<string, string[]> = {
     'proprietario-atual-v2',
     'csv-renainf-renajud-bin-proprietario',
     'base-estadual',
-    'frota-pf',
   ],
   VEICULO_FROTA: ['frota-pf'],
 };
 
 const COMPLETE_DATASETS: Record<string, string[]> = {
-  PF: ['cpf_dados_completos'],
   EMPRESA: ['cnpj_dados_basicos'],
   VEICULO: ['veicular_completa'],
 };
@@ -57,31 +77,20 @@ const SERVICE_PREFERENCE = [
   'proprietario-atual-v2',
   'csv-renainf-renajud-bin-proprietario',
   'base-estadual',
-  'cpf-completo',
-  'cpf_dados_completos',
   'dados-cadastrais',
+  'cpf-completo',
   'cnpj_dados_basicos',
   'cnpj',
   'cpf-cnpj-pelo-telefone',
   'frota-pf',
 ];
 
-const MODULE_LABELS: Record<string, string> = {
-  'PF:cpf:basic': 'Pessoa física (CPF completo)',
-  'PF:cpf:full': 'Pessoa física (CPF completo)',
-  'EMPRESA:cnpj:basic': 'Empresa (CNPJ completo)',
-  'EMPRESA:cnpj:full': 'Empresa (CNPJ completo)',
-  'TELEFONE:telefone:basic': 'Telefone (titular completo)',
-  'TELEFONE:telefone:full': 'Telefone (titular completo)',
-  'VEICULO:placa:basic': 'Veículo (placa completa)',
-  'VEICULO:placa:full': 'Veículo (placa completa)',
-  'VEICULO:renavam:basic': 'Veículo (Renavam + CPF)',
-  'VEICULO:renavam:full': 'Veículo (Renavam + CPF)',
-  'VEICULO:cpf:basic': 'Veículo (CPF atrelado)',
-  'VEICULO:cpf:full': 'Veículo (CPF atrelado)',
-  'VEICULO_FROTA:cpf:basic': 'Frota de veículos (CPF)',
-  'VEICULO_FROTA:cpf:full': 'Frota de veículos (CPF)',
-};
+const MODULE_LABELS: Record<string, string> = Object.fromEntries(
+  PUBLIC_QUERY_DEFINITIONS.flatMap((definition) => [
+    [`${definition.entity}:${definition.keyType}:basic`, definition.label],
+    [`${definition.entity}:${definition.keyType}:full`, definition.label],
+  ]),
+);
 
 function payloadOf(row: Row): Row {
   return row?.payload_json && typeof row.payload_json === 'object' ? row.payload_json as Row : {};
@@ -94,6 +103,20 @@ function entityFromModuleKey(moduleKey: string): string {
   if (moduleKey.startsWith('placa') || moduleKey.startsWith('renavam')) return 'VEICULO';
   if (moduleKey.startsWith('frota')) return 'VEICULO_FROTA';
   return '';
+}
+
+export function publicQueryFor(entityInput: string, keyTypeInput: string, _modeInput?: string): PublicQueryDefinition | null {
+  const entity = text(entityInput).toUpperCase();
+  const keyType = text(keyTypeInput).toLowerCase();
+  return PUBLIC_QUERY_DEFINITIONS.find((definition) => definition.entity === entity && definition.keyType === keyType) ?? null;
+}
+
+export function isPublicQuery(entity: string, keyType: string, mode = 'full'): boolean {
+  return publicQueryFor(entity, keyType, mode) !== null;
+}
+
+export function preferredProviderFor(entity: string, keyType: string): string {
+  return PUBLIC_QUERY_PROVIDERS[`${text(entity).toUpperCase()}:${text(keyType).toLowerCase()}`] ?? '';
 }
 
 export function isCompleteService(entity: string, service: string): boolean {
@@ -114,10 +137,22 @@ export function isCompleteModule(row: Row): boolean {
   return isCompleteDataset(entity, dataset) || isCompleteService(entity, service);
 }
 
+export function isPublicModule(row: Row): boolean {
+  const moduleKey = text(row.module_key);
+  const entity = text(row.entity).toUpperCase() || entityFromModuleKey(moduleKey);
+  const keyType = text(row.key_type ?? payloadOf(row).key_type).toLowerCase();
+  const mode = text(row.mode ?? payloadOf(row).mode, 'basic').toLowerCase() === 'full' ? 'full' : 'basic';
+  return row.active !== false && isPublicQuery(entity, keyType, mode) && isCompleteModule(row);
+}
+
 export function modulePreferenceRank(row: Row): number {
+  const entity = text(row.entity).toUpperCase() || entityFromModuleKey(text(row.module_key));
+  const keyType = text(row.key_type ?? payloadOf(row).key_type).toLowerCase();
+  const preferred = preferredProviderFor(entity, keyType);
+  const providerPenalty = preferred && text(row.source).toLowerCase() !== preferred ? 1000 : 0;
   const service = text(row.service_name ?? payloadOf(row).service_name ?? row.dataset_key ?? payloadOf(row).dataset_key).toLowerCase();
   const index = SERVICE_PREFERENCE.indexOf(service);
-  return index === -1 ? SERVICE_PREFERENCE.length : index;
+  return providerPenalty + (index === -1 ? SERVICE_PREFERENCE.length : index);
 }
 
 export function moduleLabel(module: { entity: string; keyType: string; mode: string }): string {
@@ -214,7 +249,7 @@ export function normalizeModuleInput(payload: Row): Row {
   } else if (!endpoint) {
     throw new Error('Endpoint da APIBrasil é obrigatório');
   }
-  const serviceName = text(payload.service_name ?? payload.serviceName, serviceNameDefault(moduleKey, keyType, source));
+  const serviceName = text(payload.service_name ?? payload.serviceName, serviceNameDefault(moduleKey, entity, keyType, source, datasetKey));
   const active = payload.active !== false && payload.active !== 'false';
   const menuOrder = integer(payload.menu_order ?? payload.menuOrder, 'Ordem no menu') ?? 100;
   return {
@@ -246,24 +281,36 @@ function defaultDataset(moduleKey: string, entity: string, keyType: string, mode
   if (CATALOG_MODULE_DEFAULTS[moduleKey]?.datasetKey) {
     return CATALOG_MODULE_DEFAULTS[moduleKey].datasetKey;
   }
-  if (entity === 'PF' && keyType === 'cpf') {
-    return 'cpf_dados_completos';
-  }
   if (entity === 'EMPRESA' && keyType === 'cnpj') {
     return 'cnpj_dados_basicos';
   }
-  if (entity === 'VEICULO' && keyType === 'placa') {
-    return mode === 'full' ? 'veicular_completa' : 'consulta_placa';
+  if (entity === 'VEICULO' && keyType === 'placa' && mode === 'full') {
+    return 'veicular_completa';
   }
   return '';
 }
 
-function serviceNameDefault(moduleKey: string, keyType: string, source: string): string {
+function serviceNameDefault(moduleKey: string, entity: string, keyType: string, source: string, datasetKey = ''): string {
   const configured = CATALOG_MODULE_DEFAULTS[moduleKey]?.serviceName ?? '';
-  if (source === 'verifica-online') {
-    return configured || keyType;
+  if (configured) {
+    return configured;
   }
-  return configured || keyType;
+  if (entity === 'PF' && keyType === 'cpf') {
+    return 'dados-cadastrais';
+  }
+  if (entity === 'EMPRESA' && keyType === 'cnpj') {
+    return source === 'verifica-online' ? 'cnpj_dados_basicos' : 'cnpj';
+  }
+  if (entity === 'VEICULO' && keyType === 'placa') {
+    if (datasetKey === 'consulta_placa') {
+      return 'consulta_placa';
+    }
+    return source === 'verifica-online' ? 'veicular_completa' : 'veicular-360';
+  }
+  if (entity === 'TELEFONE' && keyType === 'telefone') {
+    return 'cpf-cnpj-pelo-telefone';
+  }
+  return keyType;
 }
 
 export interface ActiveModule {
@@ -282,32 +329,28 @@ export interface ActiveModule {
 
 export async function activeModules(store: Store): Promise<ActiveModule[]> {
   const rows = await store.select('api_modules', { limit: 500 });
-  const modules = rows
-    .filter((row) => row.active !== false)
-    .filter((row) => MODULE_ENTITIES.includes(text(row.entity).toUpperCase()))
-    .filter((row) => KEY_TYPES[text(row.entity).toUpperCase()]?.includes(text(row.key_type).toLowerCase()))
-    .filter(isCompleteModule)
-    .map((row): ActiveModule => ({
+  const modules = rows.filter(isPublicModule).map((row): ActiveModule => {
+    const entity = text(row.entity).toUpperCase() || entityFromModuleKey(text(row.module_key));
+    const keyType = text(row.key_type ?? payloadOf(row).key_type).toLowerCase();
+    const definition = publicQueryFor(entity, keyType, text(row.mode, 'basic'))!;
+    return {
       moduleKey: String(row.module_key),
-      label: moduleLabel({
-        entity: text(row.entity).toUpperCase(),
-        keyType: text(row.key_type).toLowerCase(),
-        mode: text(row.mode, 'basic').toLowerCase() === 'full' ? 'full' : 'basic',
-      }),
-      entity: text(row.entity).toUpperCase(),
-      keyType: text(row.key_type).toLowerCase(),
-      mode: (text(row.mode, 'basic').toLowerCase() === 'full' ? 'full' : 'basic') as 'basic' | 'full',
-      source: text(row.source, 'apibrasil'),
+      label: definition.label,
+      entity: definition.entity,
+      keyType: definition.keyType,
+      mode: definition.mode,
+      source: text(row.source, preferredProviderFor(entity, keyType)),
       datasetKey: text(row.dataset_key),
       serviceName: text(row.service_name),
       endpoint: text(row.endpoint),
       costCents: Math.max(0, Number.parseInt(String(row.cost_cents ?? 0), 10) || 0),
-      menuOrder: Number.parseInt(String(row.menu_order ?? 100), 10) || 100,
-    }));
+      menuOrder: definition.menuOrder,
+    };
+  });
   const selected = new Map<string, { module: ActiveModule; rank: number }>();
   for (const module of modules) {
     const rank = modulePreferenceRank(rows.find((row) => String(row.module_key) === module.moduleKey) ?? {});
-    const key = `${module.entity}:${module.keyType}:${module.mode}`;
+    const key = `${module.entity}:${module.keyType}`;
     const current = selected.get(key);
     if (!current || rank < current.rank || (rank === current.rank && module.menuOrder < current.module.menuOrder)) {
       selected.set(key, { module, rank });

@@ -70,22 +70,18 @@ Se o projeto for Cloudflare Pages clássico, mantenha apenas build/output (`dist
 - Telegram: aponte para a URL de `telegram-webhook` e configure o header `X-Telegram-Bot-Api-Secret-Token` com `TELEGRAM_WEBHOOK_SECRET`.
 - Mercado Pago: aponte para a URL de `mercadopago-webhook` e configure `MERCADOPAGO_WEBHOOK_SECRET` para validar `x-signature`.
 
-## Provedores
+## Consultas disponíveis
 
-A Verifica Online é usada quando há dataset equivalente (docs em https://docs.verifica-online.com.br/docs/verifica-online-api/introducao):
+O catálogo público oferece somente consultas completas, com dados exibidos em português e sem máscara:
 
-- Empresa: `POST /datasets/cnpj_dados_basicos/queries`.
-- Veículo por placa: `POST /datasets/consulta_placa/queries` (básica) ou `/datasets/veicular_completa/queries` (completa).
+- Pessoa física: APIBrasil em `POST /consulta/cpf/credits` com `tipo=dados-cadastrais`. O dataset `cpf_dados_completos` da Verifica Online não contém parentesco, por isso não é usado.
+- Pessoa jurídica: Verifica Online em `POST /datasets/cnpj_dados_basicos/queries` (docs em https://docs.verifica-online.com.br/docs/verifica-online-api/introducao).
+- Veículos: Verifica Online em `POST /datasets/veicular_completa/queries`.
+- Telefone: APIBrasil em `POST /consulta/cpf-cnpj-pelo-telefone/credits`, enriquecido com `POST /consulta/telefone/credits` (docs em https://doc.apibrasil.io/).
 
-O CPF é sempre consultado na APIBrasil com `tipo=dados-cadastrais`, porque o dataset `cpf_dados_completos` da Verifica Online não contém parentesco. A resposta inclui a seção "Parentes" com nome, documento/CPF e vínculo (ou grau/campo) informados.
+Outras combinações (consulta básica, frota por CPF, Renavam por CPF e formatos mascarados) são rejeitadas pelo catálogo, pelo precificador e pelo bot.
 
-O `sync-api-catalog` lê `GET /datasets` da Verifica Online e substitui os módulos correspondentes no catálogo, preservando o preço real em `api_modules.cost_cents`. Requisições usam `Authorization: Bearer VERIFICA_ONLINE_API_KEY` e `Idempotency-Key` determinística por dia; respostas `processing` são consultadas em `GET /queries/{request_id}` e cobranças `402` viram "saldo insuficiente".
-
-A APIBrasil permanece nos fluxos sem dataset equivalente (docs em https://doc.apibrasil.io/):
-
-- Frota por CPF: `POST /consulta/veiculos/credits` com `tipo=frota-pf`.
-- Renavam: a APIBrasil não expõe consulta direta; o bot pede o CPF do proprietário, consulta a frota e filtra o Renavam informado.
-- Telefone: `POST /consulta/cpf-cnpj-pelo-telefone/credits`, enriquecido com `POST /consulta/telefone/credits`.
+O `sync-api-catalog` lê `GET /datasets` da Verifica Online e preserva o preço real em `api_modules.cost_cents`. Requisições usam `Authorization: Bearer VERIFICA_ONLINE_API_KEY` e `Idempotency-Key` determinística por dia; respostas `processing` são consultadas em `GET /queries/{request_id}` e cobranças `402` viram "saldo insuficiente".
 
 Sem token e com `APIBRASIL_MODE_MOCK=true` em dev, o adapter da APIBrasil retorna dados fictícios; isso é bloqueado em produção.
 

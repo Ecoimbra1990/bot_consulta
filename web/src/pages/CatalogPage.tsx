@@ -26,6 +26,24 @@ const keyTypeOptions = [
   { value: 'renavam', label: 'Renavam' },
 ];
 
+const entityLabels: Record<string, string> = {
+  PF: 'Pessoa física',
+  EMPRESA: 'Pessoa jurídica',
+  TELEFONE: 'Telefone',
+  VEICULO: 'Veículo',
+  VEICULO_FROTA: 'Frota',
+};
+
+const modeLabels: Record<string, string> = {
+  basic: 'Básica',
+  full: 'Completa',
+};
+
+const sourceLabels: Record<string, string> = {
+  apibrasil: 'APIBrasil',
+  'verifica-online': 'Verifica Online',
+};
+
 function moduleFields(isNew: boolean): CrudField[] {
   return [
     ...(isNew ? [{ name: 'module_key', label: 'Chave do módulo (ex.: cpf-score)' }] : []),
@@ -89,11 +107,11 @@ export function CatalogPage() {
       label: '',
       entity: 'PF',
       key_type: 'cpf',
-      mode: 'basic',
-      source: 'verifica-online',
-      dataset_key: 'cpf_dados_completos',
-      service_name: '',
-      endpoint: '',
+      mode: 'full',
+      source: 'apibrasil',
+      dataset_key: '',
+      service_name: 'dados-cadastrais',
+      endpoint: '/consulta/cpf/credits',
       cost_cents: '',
       menu_order: '100',
       active: true,
@@ -191,21 +209,56 @@ export function CatalogPage() {
   const userNameById = new Map(users.map((user) => [user.id, user.name || user.email] as const));
 
   const moduleColumns: TableColumn<ApiModule>[] = [
-    { header: 'Módulo', render: (module) => <span className="font-medium text-white">{module.label ?? module.module_key}</span> },
-    { header: 'Chave', render: (module) => <span className="font-mono text-xs">{module.module_key}</span> },
+    {
+      header: 'Módulo',
+      className: 'w-[14%]',
+      render: (module) => (
+        <div className="min-w-0">
+          <div className="break-words font-medium text-white">{module.label ?? module.module_key}</div>
+          <div className="break-all font-mono text-[10px] text-slate-400">{module.module_key}</div>
+        </div>
+      ),
+    },
     {
       header: 'Consulta',
-      render: (module) => `${module.entity ?? '-'} / ${module.key_type ?? '-'} / ${module.mode || 'basic'}`,
+      className: 'w-[12%]',
+      render: (module) => (
+        <div>
+          <div>{entityLabels[module.entity ?? ''] ?? module.entity ?? '-'}</div>
+          <div className="text-slate-400">{module.key_type ?? '-'} · {modeLabels[module.mode || 'basic'] ?? module.mode}</div>
+        </div>
+      ),
     },
-    { header: 'Origem', render: (module) => module.source },
-    { header: 'Dataset', render: (module) => module.dataset_key ?? '-' },
-    { header: 'Endpoint', render: (module) => <span className="font-mono text-xs">{module.endpoint ?? '-'}</span> },
-    { header: 'Custo', render: (module) => formatCurrency(module.cost_cents) },
-    { header: 'Saldo API', render: (module) => (module.balance_cents === null ? '-' : formatCurrency(module.balance_cents)) },
-    { header: 'Telegram', render: (module) => (module.active ? 'Ativo' : 'Inativo') },
-    { header: 'Atualizado', render: (module) => <span className="whitespace-nowrap">{formatDateTime(module.updated_at)}</span> },
+    {
+      header: 'Provedor',
+      className: 'w-[9%]',
+      render: (module) => sourceLabels[module.source ?? ''] ?? module.source ?? '-',
+    },
+    {
+      header: 'Dataset ou serviço',
+      className: 'w-[13%] break-all',
+      render: (module) => module.dataset_key ?? module.service_name ?? '-',
+    },
+    {
+      header: 'Endpoint',
+      className: 'w-[14%] break-all font-mono text-[10px]',
+      render: (module) => module.endpoint ?? '-',
+    },
+    { header: 'Custo', className: 'w-[6%] whitespace-nowrap', render: (module) => formatCurrency(module.cost_cents) },
+    {
+      header: 'Saldo da API',
+      className: 'w-[7%] whitespace-nowrap',
+      render: (module) => (module.balance_cents === null ? '-' : formatCurrency(module.balance_cents)),
+    },
+    { header: 'Telegram', className: 'w-[7%]', render: (module) => (module.active ? 'Ativo' : 'Inativo') },
+    {
+      header: 'Atualizado',
+      className: 'w-[10%] break-words',
+      render: (module) => formatDateTime(module.updated_at),
+    },
     {
       header: 'Ações',
+      className: 'w-[8%]',
       render: (module) => (
         <RowActions
           disabled={savingId === module.module_key}
@@ -259,7 +312,7 @@ export function CatalogPage() {
         <>
           <section className="space-y-4">
             <h2 className="text-lg font-semibold text-white">Módulos de consulta</h2>
-            <Table columns={moduleColumns} rows={modules} rowKey={(module) => module.module_key} />
+            <Table columns={moduleColumns} rows={modules} rowKey={(module) => module.module_key} fit />
           </section>
           <section className="space-y-4">
             <h2 className="text-lg font-semibold text-white">Movimentações da carteira</h2>

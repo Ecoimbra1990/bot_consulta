@@ -4,15 +4,14 @@ import { logAction } from '../_shared/audit.ts';
 import { bootstrap, createPixTopup } from '../_shared/billing.ts';
 import { config, validateRuntime } from '../_shared/env.ts';
 import { acceptConsent, exportUserData, hasConsent, requestDeletion } from '../_shared/dsr.ts';
-import { activeModules, type ActiveModule } from '../_shared/modules.ts';
-import { normalizeFleetVehicle, vehicleRenavam } from '../_shared/normalize.ts';
+import { activeModules, PUBLIC_QUERY_DEFINITIONS, publicQueryFor, type ActiveModule } from '../_shared/modules.ts';
 import { formatMoney, priceTable, resolvePrice, WELCOME_BONUS_CENTS } from '../_shared/pricing.ts';
 import { PermissionError, runQuery } from '../_shared/queries.ts';
 import { createStore } from '../_shared/store.ts';
 import { findWalletUserByTelegram, resolveOrCreateWalletUser } from '../_shared/telegram-users.ts';
 import type { Row } from '../_shared/types.ts';
 import { getWalletBalance, grantWelcomeBonus, InsufficientBalanceError, walletHistory } from '../_shared/wallet.ts';
-import { isValidCnpj, isValidCpf, isValidPhone, isValidPlate, isValidRenavam, normalizePhone, normalizePlate, onlyDigits } from '../_shared/validators.ts';
+import { isValidCnpj, isValidCpf, isValidPhone, isValidPlate, normalizePhone, normalizePlate, onlyDigits } from '../_shared/validators.ts';
 
 validateRuntime();
 
@@ -35,24 +34,9 @@ function kbHomeReply(): Keyboard {
 async function kbMain(): Promise<InlineKeyboard> {
   const modules = await activeModules(store);
   const keyboard = new InlineKeyboard();
-  if (modules.length === 0) {
-    keyboard
-      .text('Pessoa Física (CPF)', 'pf:cpf')
-      .row()
-      .text('Veículo (placa completa)', 'veh:placa')
-      .row()
-      .text('Veículo (Renavam + CPF)', 'veh:renavam')
-      .row()
-      .text('Veículo (CPF atrelado, completo)', 'veh:cpf')
-      .row()
-      .text('Telefone', 'phone:start')
-      .row()
-      .text('Empresa (CNPJ)', 'company:cnpj')
-      .row();
-  } else {
-    for (const module of modules) {
-      keyboard.text(module.label.slice(0, 55), `module:${module.moduleKey}`).row();
-    }
+  const options = modules.length > 0 ? modules : PUBLIC_QUERY_DEFINITIONS;
+  for (const option of options) {
+    keyboard.text(option.label.slice(0, 55), `module:${option.moduleKey}`).row();
   }
   return keyboard
     .text('Adicionar PIX', 'wallet:add')
@@ -72,30 +56,17 @@ async function kbPackages(): Promise<InlineKeyboard> {
   return keyboard.text('Voltar', 'home');
 }
 
-function kbVehicleMode(): InlineKeyboard {
-  return new InlineKeyboard()
-    .text('Consultar dados completos', 'vehmode:full')
-    .row()
-    .text('Voltar', 'home');
-}
-
 function modulePrompt(module: ActiveModule): string {
   if (module.entity === 'PF') {
-    return `Informe o CPF para ${module.label}:`;
+    return 'Informe o CPF para a consulta completa:';
   }
   if (module.entity === 'EMPRESA') {
-    return `Informe o CNPJ para ${module.label}:`;
+    return 'Informe o CNPJ para a consulta completa:';
   }
   if (module.entity === 'TELEFONE') {
-    return `Informe o telefone com DDD para ${module.label}:`;
+    return 'Informe o telefone com DDD para consultar o proprietário:';
   }
-  if (module.keyType === 'renavam') {
-    return `Informe o Renavam e o CPF do proprietário para ${module.label} (exemplo: 12345678901 52998224725):`;
-  }
-  if (module.keyType === 'cpf') {
-    return `Informe o CPF atrelado ao veículo para ${module.label}:`;
-  }
-  return `Informe a placa para ${module.label}:`;
+  return 'Informe a placa para a consulta completa:';
 }
 
 function kbConsent(): InlineKeyboard {
@@ -162,6 +133,10 @@ function signedCents(cents: number): string {
   return `${cents >= 0 ? '+' : '-'} ${formatMoney(Math.abs(cents))}`;
 }
 
+function publicModuleKey(entity: string, keyType: string): string {
+  return publicQueryFor(entity, keyType, 'full')?.moduleKey ?? '';
+}
+
 interface Detection {
   state: string;
   data: Row;
@@ -175,8 +150,7 @@ async function detectInput(text: string): Promise<Detection | null> {
     return {
       state: 'detected_plate',
       data: { value: plate },
-      keyboard: kbVehicleMode(),
-      message: `Placa detectada: ${plate}. Consulte os dados completos sem máscara:`,
+      message: `Placa detectada: ${plate}. Consultando os dados completos...`,
     };
   }
   const digits = onlyDigits(text);
@@ -194,6 +168,29 @@ async function detectInput(text: string): Promise<Detection | null> {
     };
   }
   return null;
+}
+
+const VALUE_TRANSLATIONS: Record<string, string> = {
+  true: 'sim',
+  false: 'não',
+  yes: 'sim',
+  no: 'não',
+  pending: 'pendente',
+  processing: 'em processamento',
+  succeeded: 'concluído',
+  partial: 'parcial',
+  failed: 'falhou',
+  no_data: 'sem dados',
+  active: 'ativo',
+  inactive: 'inativo',
+  basic: 'básica',
+  full: 'completa',
+  recall: 'chamado de segurança',
+};
+
+function translateValue(value: unknown): string {
+  const text = String(value);
+  return VALUE_TRANSLATIONS[text.trim().toLowerCase()] ?? text;
 }
 
 function fieldLabel(key: string): string | null {
@@ -291,7 +288,7 @@ function fieldLabel(key: string): string | null {
     status: 'Situação',
     theft: 'Roubo/furto',
     auction: 'Leilão',
-    recall: 'Recall',
+    recall: 'Chamado de segurança',
     value: 'Valor',
     country: 'País',
     city: 'Cidade',
@@ -413,6 +410,16 @@ function fieldLabel(key: string): string | null {
     mensagem: 'Mensagem',
     id: 'Identificador',
     raw: 'Dados brutos',
+    basic: 'Básica',
+    full: 'Completa',
+    partial: 'Parcial',
+    succeeded: 'Concluído',
+    failed: 'Falhou',
+    pending: 'Pendente',
+    processing: 'Em processamento',
+    no_data: 'Sem dados',
+    active: 'Ativo',
+    inactive: 'Inativo',
   };
   return labels[normalized] ?? null;
 }
@@ -426,10 +433,13 @@ function asList(value: unknown): unknown[] {
 }
 
 function vehicleNumber(value: unknown, masked: unknown): string {
-  if (value !== null && value !== undefined && value !== '') {
-    return String(value);
+  if (masked === true) {
+    return '-';
   }
-  return masked === true ? 'mascarado pela API (use Consulta Completa)' : '-';
+  if (value !== null && value !== undefined && value !== '') {
+    return translateValue(value);
+  }
+  return '-';
 }
 
 function firstValue(...values: unknown[]): unknown {
@@ -500,6 +510,14 @@ function pushValues(lines: string[], title: string, value: unknown, formatter: (
   lines.push('', `── ${title} ──`, ...items.map((item) => `• ${item}`));
 }
 
+function pushLabeled(lines: string[], entries: Array<[string, unknown]>): void {
+  for (const [label, value] of entries) {
+    if (value !== null && value !== undefined && value !== '') {
+      lines.push(`${label}: ${displayValue(value)}`);
+    }
+  }
+}
+
 function formatBool(value: unknown): string {
   const text = String(value ?? '').trim().toLowerCase();
   if (['true', 'sim', 's', '1', 'yes'].includes(text)) {
@@ -519,7 +537,7 @@ function displayValue(value: unknown): string {
     return value ? 'sim' : 'não';
   }
   if (typeof value === 'string' || typeof value === 'number') {
-    return String(value);
+    return translateValue(value);
   }
   if (Array.isArray(value)) {
     const items = value.map(displayValue).filter((item) => item !== '-');
@@ -569,15 +587,15 @@ function pushSection(lines: string[], title: string, value: unknown, skip?: Set<
 }
 
 function formatPfDetails(row: Row): string {
-  const lines = [
-    'Dados da pessoa física',
-    `Nome: ${displayValue(row.nome)}`,
-    `CPF: ${displayValue(row.cpf)}`,
-    `Situação cadastral: ${displayValue(row.situacao_cadastral)}`,
-    `Nascimento: ${displayValue(row.nascimento)}`,
-    `Mãe: ${displayValue(row.nome_mae)}`,
-    `Sexo: ${displayValue(row.sexo)}`,
-  ];
+  const lines = ['Pessoa física — dados completos', '', '── Identificação ──'];
+  pushLabeled(lines, [
+    ['Nome', row.nome],
+    ['CPF', row.cpf],
+    ['Situação cadastral', row.situacao_cadastral],
+    ['Nascimento', row.nascimento],
+    ['Mãe', row.nome_mae],
+    ['Sexo', row.sexo],
+  ]);
   pushValues(lines, 'Telefones', row.telefones);
   pushValues(lines, 'E-mails', row.emails);
   pushValues(lines, 'Endereços', row.enderecos, addressLine);
@@ -596,7 +614,7 @@ function formatPfDetails(row: Row): string {
     [
       'pai', 'situacao_data', 'registration_status_date', 'rg', 'orgao_emissor', 'issuer',
       'data_emissao', 'issue_date', 'naturalidade', 'estado_civil', 'profissao', 'renda',
-      'titulo_eleitor', 'certificado_militar', 'observacoes',
+      'titulo_eleitor', 'certificado_militar', 'observacoes', 'idade', 'obito',
     ],
   );
   if (details !== '') {
@@ -606,15 +624,18 @@ function formatPfDetails(row: Row): string {
 }
 
 function formatCompanyDetails(row: Row): string {
-  const lines = [
-    'Dados da empresa',
-    `Razão social: ${displayValue(row.razao_social)}`,
-    `Nome fantasia: ${displayValue(row.nome_fantasia)}`,
-    `CNPJ: ${displayValue(row.cnpj)}`,
-    `Situação: ${displayValue(row.situacao_cadastral)}`,
-    `CNAE: ${displayValue(row.cnae)}`,
-    `Endereço: ${displayValue(row.endereco)}`,
-  ];
+  const lines = ['Pessoa jurídica — dados completos', '', '── Identificação ──'];
+  pushLabeled(lines, [
+    ['Razão social', row.razao_social],
+    ['Nome fantasia', row.nome_fantasia],
+    ['CNPJ', row.cnpj],
+    ['Situação', row.situacao_cadastral],
+    ['CNAE', row.cnae],
+  ]);
+  const address = addressLine(row.endereco);
+  if (address !== '') {
+    lines.push('', '── Endereço ──', `• ${address}`);
+  }
   const attributes = asRow(row.atributos);
   pushFields(lines, 'Sócios', firstValue(attributes.socios, attributes.partners), [
     'nome', 'name', 'documento', 'document', 'cpf', 'cnpj', 'participacao', 'participation_percent', 'tipo', 'type',
@@ -642,16 +663,16 @@ function formatCompanyDetails(row: Row): string {
 }
 
 function formatPhoneDetails(row: Row): string {
-  const lines = [
-    'Dados do telefone',
-    `Número: ${displayValue(row.telefone)}`,
-    `Titular: ${displayValue(row.titular)}`,
-    `Documento: ${displayValue(row.documento)}`,
-    `DDD: ${displayValue(row.ddd)}`,
-    `Operadora: ${displayValue(row.operadora)}`,
-    `Portabilidade: ${displayValue(row.portabilidade)}`,
-    `Localização: ${displayValue(row.localizacao)}`,
-  ];
+  const lines = ['Telefone — proprietário', '', '── Identificação ──'];
+  pushLabeled(lines, [
+    ['Número', row.telefone],
+    ['Titular', row.titular],
+    ['Documento', row.documento],
+    ['DDD', row.ddd],
+    ['Operadora', row.operadora],
+    ['Portabilidade', row.portabilidade],
+    ['Localização', row.localizacao],
+  ]);
   const owners = asList(row.proprietarios);
   pushFields(lines, 'Proprietários', owners, ['nome', 'documento', 'cpf', 'ddd', 'telefone', 'localizacao']);
   const addresses = owners.flatMap((owner) => asList(asRow(owner).enderecos));
@@ -666,20 +687,23 @@ function formatPhoneDetails(row: Row): string {
 function formatVehicleDetails(row: Row): string {
   const owner = asRow(row.proprietario);
   const alertas = asRow(row.alertas);
-  const lines = [
-    'Dados do veículo',
-    `Placa: ${displayValue(row.placa)}`,
-    `Renavam: ${vehicleNumber(row.renavam, row.renavam_mascarado)}`,
-    `Chassi: ${vehicleNumber(row.chassi, row.chassi_mascarado)}`,
-    `Marca/modelo: ${displayValue(row.marca_modelo)}`,
-    `Ano de fabricação: ${displayValue(row.ano_fabricacao)}`,
-    `Ano/modelo: ${displayValue(row.ano_modelo)}`,
-    `Cor: ${displayValue(row.cor)}`,
-    `Situação: ${displayValue(row.situacao)}`,
-    `Proprietário: ${displayValue(owner.nome ?? row.nome_proprietario)}`,
-    `Documento do proprietário: ${displayValue(owner.documento)}`,
-    `Endereço de registro: ${displayValue(row.endereco_registro)}`,
-  ];
+  const lines = ['Veículo — dados completos', '', '── Identificação ──'];
+  pushLabeled(lines, [
+    ['Placa', row.placa],
+    ['Renavam', row.renavam_mascarado === true ? null : vehicleNumber(row.renavam, row.renavam_mascarado)],
+    ['Chassi', row.chassi_mascarado === true ? null : vehicleNumber(row.chassi, row.chassi_mascarado)],
+    ['Marca/modelo', row.marca_modelo],
+    ['Ano de fabricação', row.ano_fabricacao],
+    ['Ano/modelo', row.ano_modelo],
+    ['Cor', row.cor],
+    ['Situação', row.situacao],
+    ['Proprietário', owner.nome ?? row.nome_proprietario],
+    ['Documento do proprietário', owner.documento],
+  ]);
+  const registrationAddress = addressLine(row.endereco_registro);
+  if (registrationAddress !== '') {
+    lines.push('', '── Endereço de registro ──', `• ${registrationAddress}`);
+  }
   const alertLines = Object.entries(alertas)
     .filter(([key, value]) => key !== 'historico' && value !== null && value !== undefined && value !== '')
     .map(([key, value]) => {
@@ -710,21 +734,17 @@ function formatVehicleDetails(row: Row): string {
       lines.push(`• ... e ${history.length - 10} ocorrência(s) não exibida(s)`);
     }
   }
-  const missing: string[] = [];
-  if (!row.renavam) {
-    missing.push('Renavam');
-  }
-  if (!row.chassi) {
-    missing.push('Chassi');
-  }
-  if (!owner.nome && !row.nome_proprietario) {
-    missing.push('nome do proprietário');
-  }
-  if (!row.endereco_registro) {
-    missing.push('cidade/UF de registro');
-  }
-  if (missing.length > 0) {
-    lines.push('', `Não informado pela API nesta consulta: ${missing.join(', ')}. Use Consulta Completa para buscar esses dados.`);
+  const attributes = asRow(row.atributos);
+  const details = formatFields(attributes, [
+    'fipe', 'registro', 'indicadores', 'renainf', 'renajud', 'siniav', 'leilao', 'recall',
+    'comunicacao_venda', 'sale_communication', 'invoiced', 'importation', 'crlv_issued_at',
+    'crv_issued_at', 'chassis_remarked', 'chassis_remark_description', 'fuel', 'engine_number',
+    'gearbox_number', 'body_type', 'segment', 'subsegment', 'power', 'displacement_cc',
+    'axle_count', 'passenger_capacity', 'total_gross_weight', 'max_traction_capacity',
+    'issuance_pending', 'alarm', 'alternative_plate', 'submodel', 'version',
+  ]);
+  if (details !== '') {
+    lines.push('', '── Detalhes do veículo ──', ...details.split(' | ').map((item) => `• ${item}`));
   }
   return lines.join('\n');
 }
@@ -816,7 +836,7 @@ async function replyInsufficient(
 
 async function runAndReply(
   ctx: ReplyContext,
-  input: { entity: string; keyType: string; keyValue: string; mode?: 'basic' | 'full'; moduleKey?: string; renavamFilter?: string },
+  input: { entity: string; keyType: string; keyValue: string; mode?: 'basic' | 'full'; moduleKey?: string },
 ): Promise<void> {
   const tgUser = ctx.from!;
   const user = await findWalletUserByTelegram(store, tgUser.id);
@@ -861,21 +881,7 @@ async function runAndReply(
     return;
   }
   const result = await store.selectById('query_results', query.id, 'query_id');
-  let normalized: Row = (result?.normalized_json as Row) ?? {};
-  if (input.renavamFilter) {
-    const vehicles = Array.isArray(normalized.veiculos) ? normalized.veiculos : [];
-    const match = vehicles.find((vehicle) => vehicleRenavam(vehicle) === input.renavamFilter);
-    if (!match) {
-      await ctx.reply('Renavam não encontrado na frota do CPF informado.', { reply_markup: await kbMain() });
-      return;
-    }
-    normalized = normalizeFleetVehicle(
-      String(normalized.provider ?? query.provider ?? 'apibrasil'),
-      match as Row,
-      normalized,
-      input.renavamFilter,
-    );
-  }
+  const normalized: Row = (result?.normalized_json as Row) ?? {};
   const balance = await getWalletBalance(store, String(user.id));
   const pages = paginateText(
     `${formatDetails(normalized)}\n\nCobrança: ${formatMoney(Number(query.charged_cents ?? 0))}\nSaldo: ${formatMoney(balance)}.`,
@@ -1030,42 +1036,31 @@ bot.on('callback_query:data', async (ctx) => {
       return;
     }
     if (data.startsWith('auto:')) {
-      const state = await readState(key);
-      const value = String(state.data.value ?? '');
-      await clearState(key);
-      if (data === 'auto:cpf') {
-        await runAndReply(ctx, { entity: 'PF', keyType: 'cpf', keyValue: value });
-      } else {
-        await runAndReply(ctx, { entity: 'TELEFONE', keyType: 'telefone', keyValue: normalizePhone(value) });
-      }
-      return;
-    }
-    if (data.startsWith('vehmode:')) {
-      const state = await readState(key);
-      const value = String(state.data.value ?? '');
-      await clearState(key);
-      await runAndReply(ctx, {
-        entity: 'VEICULO',
-        keyType: 'placa',
-        keyValue: value,
-        mode: 'full',
-      });
-      return;
-    }
-    if (['pf:cpf', 'phone:start', 'company:cnpj'].includes(data)) {
       const access = await ensureAccess(tgUser);
       if (!access.ok) {
         await ctx.reply(access.message);
         return;
       }
-      const mapping: Record<string, { state: string; message: string }> = {
-        'pf:cpf': { state: 'pf_cpf', message: 'Informe o CPF (somente números ou formatado):' },
-        'phone:start': { state: 'phone', message: 'Informe o telefone com DDD:' },
-        'company:cnpj': { state: 'company_cnpj', message: 'Informe o CNPJ (somente números ou formatado):' },
-      };
-      const selected = mapping[data]!;
-      await writeState(key, tgUser.id, selected.state, {});
-      await ctx.reply(selected.message);
+      const state = await readState(key);
+      const value = String(state.data.value ?? '');
+      await clearState(key);
+      if (data === 'auto:cpf') {
+        await runAndReply(ctx, {
+          entity: 'PF',
+          keyType: 'cpf',
+          keyValue: value,
+          mode: 'full',
+          moduleKey: publicModuleKey('PF', 'cpf'),
+        });
+      } else {
+        await runAndReply(ctx, {
+          entity: 'TELEFONE',
+          keyType: 'telefone',
+          keyValue: normalizePhone(value),
+          mode: 'full',
+          moduleKey: publicModuleKey('TELEFONE', 'telefone'),
+        });
+      }
       return;
     }
     if (data.startsWith('module:')) {
@@ -1082,22 +1077,6 @@ bot.on('callback_query:data', async (ctx) => {
       }
       await writeState(key, tgUser.id, 'module_input', { module_key: moduleKey });
       await ctx.reply(modulePrompt(module));
-      return;
-    }
-    if (data.startsWith('veh:')) {
-      const access = await ensureAccess(tgUser);
-      if (!access.ok) {
-        await ctx.reply(access.message);
-        return;
-      }
-      const keyType = data.split(':', 2)[1] ?? 'placa';
-      const labels: Record<string, string> = {
-        placa: 'a placa',
-        renavam: 'o Renavam',
-        cpf: 'o CPF atrelado ao veículo',
-      };
-      await writeState(key, tgUser.id, 'vehicle_key', { vehicle_key_type: keyType });
-      await ctx.reply(`Informe ${labels[keyType] ?? keyType}:`);
       return;
     }
     if (data.startsWith('detail:')) {
@@ -1176,9 +1155,22 @@ bot.on('message:text', async (ctx) => {
       await ctx.reply(homeText(await getWalletBalance(store, String(user.id))), { reply_markup: await kbMain() });
       return;
     }
-    if (detected.state === 'detected_cnpj') {
+    if (detected.state === 'detected_cnpj' || detected.state === 'detected_plate') {
+      const access = await ensureAccess(tgUser);
+      if (!access.ok) {
+        await ctx.reply(access.message);
+        return;
+      }
       await clearState(key);
-      await runAndReply(ctx, { entity: 'EMPRESA', keyType: 'cnpj', keyValue: detected.data.value });
+      const entity = detected.state === 'detected_cnpj' ? 'EMPRESA' : 'VEICULO';
+      const keyType = detected.state === 'detected_cnpj' ? 'cnpj' : 'placa';
+      await runAndReply(ctx, {
+        entity,
+        keyType,
+        keyValue: detected.data.value,
+        mode: 'full',
+        moduleKey: publicModuleKey(entity, keyType),
+      });
       return;
     }
     await writeState(key, tgUser.id, detected.state, detected.data);
@@ -1227,23 +1219,6 @@ bot.on('message:text', async (ctx) => {
       await runAndReply(ctx, { entity: 'TELEFONE', keyType: 'telefone', keyValue: phone, mode: module.mode, moduleKey });
       return;
     }
-    if (module.keyType === 'renavam') {
-      const renavam = onlyDigits(parts[0] ?? '');
-      const cpf = onlyDigits(parts[1] ?? '');
-      if (!isValidRenavam(renavam) || !isValidCpf(cpf)) {
-        await ctx.reply('Renavam ou CPF inválido. Informe os dois valores no formato solicitado.');
-        return;
-      }
-      await runAndReply(ctx, {
-        entity: 'VEICULO',
-        keyType: 'cpf',
-        keyValue: cpf,
-        mode: module.mode,
-        moduleKey,
-        renavamFilter: renavam,
-      });
-      return;
-    }
     if (module.keyType === 'placa') {
       const plate = normalizePlate(parts[0] ?? '');
       if (!isValidPlate(plate)) {
@@ -1253,129 +1228,11 @@ bot.on('message:text', async (ctx) => {
       await runAndReply(ctx, { entity: 'VEICULO', keyType: 'placa', keyValue: plate, mode: module.mode, moduleKey });
       return;
     }
-    const cpf = onlyDigits(parts[0] ?? '');
-    if (!isValidCpf(cpf)) {
-      await ctx.reply('CPF inválido. Tente novamente.');
-      return;
-    }
-    await runAndReply(ctx, {
-      entity: module.entity === 'VEICULO_FROTA' ? 'VEICULO_FROTA' : 'VEICULO',
-      keyType: 'cpf',
-      keyValue: cpf,
-      mode: module.mode,
-      moduleKey,
-    });
-    return;
+    await ctx.reply('Consulta não disponível.');
   }
 
-  if (state === 'pf_cpf') {
-    await clearState(key);
-    const access = await ensureAccess(tgUser);
-    if (!access.ok) {
-      await ctx.reply(access.message);
-      return;
-    }
-    const cpf = onlyDigits(text);
-    if (!isValidCpf(cpf)) {
-      await ctx.reply('CPF inválido. Tente novamente.');
-      return;
-    }
-    await runAndReply(ctx, { entity: 'PF', keyType: 'cpf', keyValue: cpf });
-    return;
-  }
-
-  if (state === 'phone') {
-    await clearState(key);
-    const access = await ensureAccess(tgUser);
-    if (!access.ok) {
-      await ctx.reply(access.message);
-      return;
-    }
-    const phone = normalizePhone(text);
-    if (!isValidPhone(phone)) {
-      await ctx.reply('Telefone inválido. Informe DDD + número.');
-      return;
-    }
-    await runAndReply(ctx, { entity: 'TELEFONE', keyType: 'telefone', keyValue: phone });
-    return;
-  }
-
-  if (state === 'company_cnpj') {
-    await clearState(key);
-    const access = await ensureAccess(tgUser);
-    if (!access.ok) {
-      await ctx.reply(access.message);
-      return;
-    }
-    const cnpj = onlyDigits(text);
-    if (!isValidCnpj(cnpj)) {
-      await ctx.reply('CNPJ inválido. Tente novamente.');
-      return;
-    }
-    await runAndReply(ctx, { entity: 'EMPRESA', keyType: 'cnpj', keyValue: cnpj });
-    return;
-  }
-
-  if (state === 'vehicle_key') {
-    const keyType = String(data.vehicle_key_type ?? 'placa');
-    let value = text.trim();
-    if (keyType === 'renavam') {
-      const renavam = onlyDigits(value);
-      if (!isValidRenavam(renavam)) {
-        await ctx.reply('Renavam inválido.');
-        return;
-      }
-      await writeState(key, tgUser.id, 'vehicle_renavam_cpf', { ...data, renavam_value: renavam });
-      await ctx.reply('Renavam recebido. Informe o CPF do proprietário para localizar o veículo na frota:');
-      return;
-    }
-    await clearState(key);
-    const access = await ensureAccess(tgUser);
-    if (!access.ok) {
-      await ctx.reply(access.message);
-      return;
-    }
-    if (keyType === 'placa') {
-      value = normalizePlate(value);
-      if (!isValidPlate(value)) {
-        await ctx.reply('Placa inválida. Use formato ABC1234 ou ABC1D23.');
-        return;
-      }
-      await writeState(key, tgUser.id, 'detected_plate', { value });
-      await ctx.reply(`Placa detectada: ${value}. Escolha o tipo de consulta:`, { reply_markup: kbVehicleMode() });
-      return;
-    }
-    if (keyType === 'cpf') {
-      value = onlyDigits(value);
-      if (!isValidCpf(value)) {
-        await ctx.reply('CPF inválido.');
-        return;
-      }
-    }
-    await runAndReply(ctx, { entity: 'VEICULO', keyType, keyValue: value, mode: 'full' });
-    return;
-  }
-
-  if (state === 'vehicle_renavam_cpf') {
-    await clearState(key);
-    const access = await ensureAccess(tgUser);
-    if (!access.ok) {
-      await ctx.reply(access.message);
-      return;
-    }
-    const cpf = onlyDigits(text);
-    if (!isValidCpf(cpf)) {
-      await ctx.reply('CPF inválido. Tente novamente.');
-      return;
-    }
-    await runAndReply(ctx, {
-      entity: 'VEICULO',
-      keyType: 'cpf',
-      keyValue: cpf,
-      mode: 'full',
-      renavamFilter: String(data.renavam_value ?? ''),
-    });
-  }
+  await clearState(key);
+  await ctx.reply('Escolha uma consulta:', { reply_markup: await kbMain() });
 });
 
 const handleUpdate = webhookCallback(bot, 'std/http');
