@@ -21,6 +21,15 @@ export const PUBLIC_QUERY_DEFINITIONS: PublicQueryDefinition[] = [
   { moduleKey: 'telefone', label: 'Consultar telefone (proprietário)', entity: 'TELEFONE', keyType: 'telefone', mode: 'full', menuOrder: 40 },
 ];
 
+const PUBLIC_MODULE_KEYS = new Set(PUBLIC_QUERY_DEFINITIONS.map((definition) => definition.moduleKey));
+
+const MODULE_ENDPOINT_DEFAULTS: Record<string, string> = {
+  'pf-cpf': '/consulta/cpf/credits',
+  cnpj: '/datasets/cnpj_dados_basicos/queries',
+  'placa-completa': '/datasets/veicular_completa/queries',
+  telefone: '/consulta/cpf-cnpj-pelo-telefone/credits',
+};
+
 const PUBLIC_QUERY_PROVIDERS: Record<string, string> = {
   'PF:cpf': 'apibrasil',
   'EMPRESA:cnpj': 'verifica-online',
@@ -142,7 +151,7 @@ export function isPublicModule(row: Row): boolean {
   const entity = text(row.entity).toUpperCase() || entityFromModuleKey(moduleKey);
   const keyType = text(row.key_type ?? payloadOf(row).key_type).toLowerCase();
   const mode = text(row.mode ?? payloadOf(row).mode, 'basic').toLowerCase() === 'full' ? 'full' : 'basic';
-  return row.active !== false && isPublicQuery(entity, keyType, mode) && isCompleteModule(row);
+  return row.active !== false && PUBLIC_MODULE_KEYS.has(moduleKey) && mode === 'full' && isPublicQuery(entity, keyType, mode) && isCompleteModule(row);
 }
 
 export function modulePreferenceRank(row: Row): number {
@@ -213,7 +222,29 @@ function integer(value: unknown, name: string, required = false): number | null 
   return parsed;
 }
 
+function canonicalModulePayload(payload: Row): Row {
+  const requestedKey = slugify(payload.module_key ?? payload.label);
+  const definition = PUBLIC_QUERY_DEFINITIONS.find((item) => item.moduleKey === requestedKey);
+  if (!definition) {
+    throw new Error('Módulo não disponível');
+  }
+  const defaults = CATALOG_MODULE_DEFAULTS[definition.moduleKey]!;
+  return {
+    ...payload,
+    module_key: definition.moduleKey,
+    label: definition.label,
+    entity: definition.entity,
+    key_type: definition.keyType,
+    mode: definition.mode,
+    source: preferredProviderFor(definition.entity, definition.keyType),
+    dataset_key: defaults.datasetKey,
+    service_name: defaults.serviceName,
+    endpoint: MODULE_ENDPOINT_DEFAULTS[definition.moduleKey],
+  };
+}
+
 export function normalizeModuleInput(payload: Row): Row {
+  payload = canonicalModulePayload(payload);
   const moduleKey = slugify(payload.module_key ?? payload.label);
   if (!/^[a-z0-9-]{3,50}$/.test(moduleKey)) {
     throw new Error('Chave do módulo inválida');
@@ -333,16 +364,17 @@ export async function activeModules(store: Store): Promise<ActiveModule[]> {
     const entity = text(row.entity).toUpperCase() || entityFromModuleKey(text(row.module_key));
     const keyType = text(row.key_type ?? payloadOf(row).key_type).toLowerCase();
     const definition = publicQueryFor(entity, keyType, text(row.mode, 'basic'))!;
+    const defaults = CATALOG_MODULE_DEFAULTS[definition.moduleKey]!;
     return {
-      moduleKey: String(row.module_key),
+      moduleKey: definition.moduleKey,
       label: definition.label,
       entity: definition.entity,
       keyType: definition.keyType,
       mode: definition.mode,
-      source: text(row.source, preferredProviderFor(entity, keyType)),
-      datasetKey: text(row.dataset_key),
-      serviceName: text(row.service_name),
-      endpoint: text(row.endpoint),
+      source: preferredProviderFor(definition.entity, definition.keyType),
+      datasetKey: defaults.datasetKey,
+      serviceName: defaults.serviceName,
+      endpoint: MODULE_ENDPOINT_DEFAULTS[definition.moduleKey] ?? text(row.endpoint),
       costCents: Math.max(0, Number.parseInt(String(row.cost_cents ?? 0), 10) || 0),
       menuOrder: definition.menuOrder,
     };

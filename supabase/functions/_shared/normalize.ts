@@ -499,6 +499,7 @@ export function normalizeVehicleOnline(provider: string, raw: Row, keyType: stri
   const vehicle = asObject(data.vehicle);
   const owner = asObject(data.owner);
   const candidate = asObject(asArray(data.fipe_candidates)[0]);
+  const ownerBlocks = [vehicle.owner, vehicle.proprietario, owner, data.owner, candidate.owner, candidate, data];
   const indicators = asObject(data.indicators);
   const brand = firstDefined(vehicle.brand, candidate.brand);
   const model = firstDefined(vehicle.model, candidate.model);
@@ -529,8 +530,10 @@ export function normalizeVehicleOnline(provider: string, raw: Row, keyType: stri
     cor: firstDefined(vehicle.color, candidate.color),
     situacao: firstDefined(vehicle.status, candidate.status),
     proprietario: {
-      nome: ownerNameFrom(owner, data.owner, candidate, data),
-      documento: firstDefined(owner.document, owner.documento, data.owner_document) ?? null,
+      nome: ownerNameFrom(...ownerBlocks),
+      documento: firstDefined(
+        ...ownerBlocks.map((block) => fieldOf(block, ['document', 'documento', 'cpf', 'cnpj', 'owner_document'])),
+      ) ?? null,
     },
     endereco_registro: enderecoRegistro,
     alertas: {

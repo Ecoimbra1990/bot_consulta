@@ -73,6 +73,9 @@ describe('execução de consultas', () => {
     await seedUser(store, 'u1');
     await store.insert('api_modules', {
       module_key: 'pf-cpf',
+      entity: 'PF',
+      key_type: 'cpf',
+      mode: 'full',
       endpoint: '/consulta/cpf/credits',
       cost_cents: 34,
       service_name: 'dados-cadastrais',

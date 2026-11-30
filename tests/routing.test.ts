@@ -85,6 +85,9 @@ describe('seleção automática de provedor', () => {
     await store.insert('users', { id: 'u1', wallet_balance_cents: 100_000, status: 'active' });
     await store.insert('api_modules', {
       module_key: 'cnpj',
+      entity: 'EMPRESA',
+      key_type: 'cnpj',
+      mode: 'full',
       endpoint: '/datasets/cnpj_dados_basicos/queries',
       cost_cents: 299,
       service_name: 'cnpj_dados_basicos',

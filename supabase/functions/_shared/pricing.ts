@@ -155,18 +155,19 @@ export async function resolvePrice(
   }
   const candidates = completeRows.length > 0 ? completeRows : rows;
   const wantedEndpoint = normalizeEndpoint(endpoint);
-  const row = preferredModuleKey
-    ? rows.find((item) => String(item.module_key ?? '') === preferredModuleKey)
-    : candidates.find((item) => String(item.module_key ?? '') === canonicalKey)
-      ?? candidates.find((item) => normalizeEndpoint(item.endpoint) === wantedEndpoint && wantedEndpoint !== '')
-      ?? candidates
-        .filter((item) => String(item.entity ?? entity).toUpperCase() === entity.toUpperCase()
-          && String(item.key_type ?? keyType).toLowerCase() === keyType.toLowerCase())
-        .sort((left, right) => modulePreferenceRank(left) - modulePreferenceRank(right))[0];
-  if (preferredModuleKey && row && !isPublicModule(row)) {
-    throw new Error(`Módulo ${preferredModuleKey} não fornece uma consulta completa disponível`);
+  if (preferredModuleKey && preferredModuleKey !== canonicalKey) {
+    throw new Error('Módulo não disponível');
   }
-  const moduleKey = preferredModuleKey ?? canonicalKey;
+  const row = candidates.find((item) => String(item.module_key ?? '') === canonicalKey)
+    ?? candidates.find((item) => normalizeEndpoint(item.endpoint) === wantedEndpoint && wantedEndpoint !== '')
+    ?? candidates
+      .filter((item) => String(item.entity ?? entity).toUpperCase() === entity.toUpperCase()
+        && String(item.key_type ?? keyType).toLowerCase() === keyType.toLowerCase())
+      .sort((left, right) => modulePreferenceRank(left) - modulePreferenceRank(right))[0];
+  if (row && !isPublicModule(row)) {
+    throw new Error(`Módulo ${canonicalKey} não fornece uma consulta completa disponível`);
+  }
+  const moduleKey = canonicalKey;
   const costCents = Math.max(0, Number.parseInt(String(row?.cost_cents ?? 0), 10) || 0);
   const fallback = fallbackPriceFor(entity, keyType, queryMode);
 

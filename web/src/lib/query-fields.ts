@@ -10,7 +10,6 @@ export const queryFields: CrudField[] = [
       { value: 'EMPRESA', label: 'Empresa' },
       { value: 'TELEFONE', label: 'Telefone' },
       { value: 'VEICULO', label: 'Veículo' },
-      { value: 'VEICULO_FROTA', label: 'Frota' },
     ],
   },
   { name: 'key_type', label: 'Tipo de chave' },

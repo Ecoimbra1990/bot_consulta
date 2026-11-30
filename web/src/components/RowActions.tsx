@@ -12,13 +12,13 @@ export function RowActions({ onEdit, onDelete, disabled = false, editLabel = 'Ed
   }
 
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-1.5">
       {onEdit && (
         <button
           type="button"
           disabled={disabled}
           onClick={onEdit}
-          className="rounded-md border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="whitespace-nowrap rounded-md border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {editLabel}
         </button>
@@ -28,7 +28,7 @@ export function RowActions({ onEdit, onDelete, disabled = false, editLabel = 'Ed
           type="button"
           disabled={disabled}
           onClick={onDelete}
-          className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="whitespace-nowrap rounded-md bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {deleteLabel}
         </button>

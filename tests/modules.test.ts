@@ -4,10 +4,10 @@ import { resolvePrice } from '../supabase/functions/_shared/pricing.ts';
 import { MemoryStore } from './helpers/memory-store.ts';
 
 describe('módulos gerenciados pelo administrador', () => {
-  it('normaliza um módulo da Verifica Online para uso imediato no Telegram', () => {
+  it('normaliza um módulo canônico para uso imediato no Telegram', () => {
     const row = normalizeModuleInput({
-      module_key: 'Placa Completa Verifica',
-      label: 'Placa completa',
+      module_key: 'placa-completa',
+      label: 'Veículos (completo)',
       entity: 'VEICULO',
       key_type: 'placa',
       mode: 'full',
@@ -16,28 +16,28 @@ describe('módulos gerenciados pelo administrador', () => {
       menu_order: 5,
     });
 
-    expect(row.module_key).toBe('placa-completa-verifica');
+    expect(row.module_key).toBe('placa-completa');
     expect(row.endpoint).toBe('/datasets/veicular_completa/queries');
     expect(row.dataset_key).toBe('veicular_completa');
     expect(row.managed_by).toBe('admin');
     expect(row.active).toBe(true);
   });
 
-  it('rejeita combinações inválidas de entidade e tipo de chave', () => {
+  it('rejeita módulos fora das quatro consultas canônicas', () => {
     expect(() => normalizeModuleInput({
       module_key: 'cpf-invalido',
       label: 'CPF inválido',
       entity: 'PF',
-      key_type: 'cnpj',
+      key_type: 'cpf',
       cost_cents: 10,
-    })).toThrow('Tipo de chave inválido');
+    })).toThrow('Módulo não disponível');
   });
 
   it('expõe apenas módulos ativos e válidos para o menu', async () => {
     const store = new MemoryStore();
     await store.insert('api_modules', normalizeModuleInput({
-      module_key: 'cpf-admin',
-      label: 'CPF admin',
+      module_key: 'pf-cpf',
+      label: 'Pessoa física (completa)',
       entity: 'PF',
       key_type: 'cpf',
       source: 'apibrasil',
@@ -46,12 +46,12 @@ describe('módulos gerenciados pelo administrador', () => {
     }));
     await store.insert('api_modules', {
       ...normalizeModuleInput({
-        module_key: 'inativo',
-        label: 'Inativo',
-        entity: 'EMPRESA',
-        key_type: 'cnpj',
+        module_key: 'telefone',
+        label: 'Consultar telefone (proprietário)',
+        entity: 'TELEFONE',
+        key_type: 'telefone',
         source: 'apibrasil',
-        endpoint: '/dados/cnpj/credits',
+        endpoint: '/consulta/cpf-cnpj-pelo-telefone/credits',
         cost_cents: 50,
       }),
       active: false,
@@ -60,30 +60,34 @@ describe('módulos gerenciados pelo administrador', () => {
 
     const modules = await activeModules(store);
 
-    expect(modules.map((module) => module.moduleKey)).toEqual(['cpf-admin']);
+    expect(modules.map((module) => module.moduleKey)).toEqual(['pf-cpf']);
   });
 
   it('oculta módulos incompletos e usa rótulos em português no menu', async () => {
     const store = new MemoryStore();
-    await store.insert('api_modules', normalizeModuleInput({
-      module_key: 'placa-basica',
-      label: 'Consulta Placa',
-      entity: 'VEICULO',
-      key_type: 'placa',
-      mode: 'basic',
-      source: 'verifica-online',
-      dataset_key: 'consulta_placa',
-      cost_cents: 50,
-    }));
-    await store.insert('api_modules', normalizeModuleInput({
+    const canonical = normalizeModuleInput({
       module_key: 'placa-completa',
-      label: 'Veicular Completa',
+      label: 'Veículos (completo)',
       entity: 'VEICULO',
       key_type: 'placa',
       mode: 'full',
       source: 'verifica-online',
       cost_cents: 120,
-    }));
+    });
+    await store.insert('api_modules', {
+      ...canonical,
+      mode: 'basic',
+      dataset_key: 'consulta_placa',
+      service_name: 'consulta_placa',
+      endpoint: '/datasets/consulta_placa/queries',
+      payload_json: {
+        ...canonical.payload_json,
+        mode: 'basic',
+        dataset_key: 'consulta_placa',
+        service_name: 'consulta_placa',
+      },
+    });
+    await store.insert('api_modules', canonical);
 
     const modules = await activeModules(store);
 
@@ -94,8 +98,8 @@ describe('módulos gerenciados pelo administrador', () => {
   it('resolve preço e dataset de um módulo cadastrado pelo administrador', async () => {
     const store = new MemoryStore();
     await store.insert('api_modules', normalizeModuleInput({
-      module_key: 'placa-completa-verifica',
-      label: 'Placa completa',
+      module_key: 'placa-completa',
+      label: 'Veículos (completo)',
       entity: 'VEICULO',
       key_type: 'placa',
       mode: 'full',
@@ -103,7 +107,7 @@ describe('módulos gerenciados pelo administrador', () => {
       cost_cents: 120,
     }));
 
-    const price = await resolvePrice(store, 'VEICULO', 'placa', 'full', 'placa-completa-verifica');
+    const price = await resolvePrice(store, 'VEICULO', 'placa', 'full', 'placa-completa');
 
     expect(price.provider).toBe('verifica-online');
     expect(price.datasetKey).toBe('veicular_completa');
@@ -119,8 +123,6 @@ describe('módulos gerenciados pelo administrador', () => {
       ['cnpj', 'EMPRESA', 'cnpj', 'verifica-online', '/datasets/cnpj_dados_basicos/queries'],
       ['placa-completa', 'VEICULO', 'placa', 'verifica-online', '/datasets/veicular_completa/queries'],
       ['telefone', 'TELEFONE', 'telefone', 'apibrasil', '/consulta/cpf-cnpj-pelo-telefone/credits'],
-      ['frota-cpf', 'VEICULO_FROTA', 'cpf', 'apibrasil', '/consulta/veiculos/credits'],
-      ['renavam', 'VEICULO', 'renavam', 'apibrasil', '/consulta/veiculos/credits'],
     ] as const;
     for (const [moduleKey, entity, keyType, source, endpoint] of modules) {
       await store.insert('api_modules', normalizeModuleInput({
@@ -134,6 +136,22 @@ describe('módulos gerenciados pelo administrador', () => {
         cost_cents: 100,
       }));
     }
+    await store.insert('api_modules', {
+      module_key: 'frota-cpf',
+      label: 'Frota',
+      entity: 'VEICULO_FROTA',
+      key_type: 'cpf',
+      mode: 'full',
+      active: true,
+    });
+    await store.insert('api_modules', {
+      module_key: 'renavam',
+      label: 'Renavam',
+      entity: 'VEICULO',
+      key_type: 'renavam',
+      mode: 'full',
+      active: true,
+    });
 
     const active = await activeModules(store);
 

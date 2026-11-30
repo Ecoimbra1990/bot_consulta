@@ -12,10 +12,9 @@ type ModuleForm = CrudValues & { id: string; isNew?: boolean };
 
 const entityOptions = [
   { value: 'PF', label: 'Pessoa física' },
-  { value: 'EMPRESA', label: 'Empresa' },
+  { value: 'EMPRESA', label: 'Pessoa jurídica' },
   { value: 'TELEFONE', label: 'Telefone' },
   { value: 'VEICULO', label: 'Veículo' },
-  { value: 'VEICULO_FROTA', label: 'Frota de veículos' },
 ];
 
 const keyTypeOptions = [
@@ -23,20 +22,26 @@ const keyTypeOptions = [
   { value: 'cnpj', label: 'CNPJ' },
   { value: 'telefone', label: 'Telefone' },
   { value: 'placa', label: 'Placa' },
-  { value: 'renavam', label: 'Renavam' },
 ];
+
+const publicModuleLabels: Record<string, string> = {
+  'pf-cpf': 'Pessoa física (completa)',
+  cnpj: 'Pessoa jurídica (completa)',
+  'placa-completa': 'Veículos (completo)',
+  telefone: 'Consultar telefone (proprietário)',
+};
+
+const publicModuleKeys = new Set(Object.keys(publicModuleLabels));
+
+function isPublicModuleKey(moduleKey: string | undefined): boolean {
+  return Boolean(moduleKey && publicModuleKeys.has(moduleKey));
+}
 
 const entityLabels: Record<string, string> = {
   PF: 'Pessoa física',
   EMPRESA: 'Pessoa jurídica',
   TELEFONE: 'Telefone',
   VEICULO: 'Veículo',
-  VEICULO_FROTA: 'Frota',
-};
-
-const modeLabels: Record<string, string> = {
-  basic: 'Básica',
-  full: 'Completa',
 };
 
 const sourceLabels: Record<string, string> = {
@@ -50,7 +55,7 @@ function moduleFields(isNew: boolean): CrudField[] {
     { name: 'label', label: 'Nome exibido no Telegram' },
     { name: 'entity', label: 'Entidade', type: 'select', options: entityOptions },
     { name: 'key_type', label: 'Tipo de consulta', type: 'select', options: keyTypeOptions },
-    { name: 'mode', label: 'Modalidade', type: 'select', options: [{ value: 'basic', label: 'Básica' }, { value: 'full', label: 'Completa' }] },
+    { name: 'mode', label: 'Modalidade', type: 'select', options: [{ value: 'full', label: 'Completa' }] },
     { name: 'source', label: 'Provedor', type: 'select', options: [{ value: 'verifica-online', label: 'Verifica Online' }, { value: 'apibrasil', label: 'APIBrasil' }] },
     { name: 'dataset_key', label: 'Dataset (Verifica Online)' },
     { name: 'service_name', label: 'Serviço (APIBrasil)' },
@@ -121,13 +126,14 @@ export function CatalogPage() {
   function startEdit(module: ApiModule) {
     setError(null);
     setNotice(null);
+    const isPublic = isPublicModuleKey(module.module_key);
     setEditing({
       id: module.module_key,
       isNew: false,
-      label: toFormText(module.label),
+      label: isPublic ? publicModuleLabels[module.module_key!] : toFormText(module.label),
       entity: toFormText(module.entity ?? 'PF'),
       key_type: toFormText(module.key_type ?? 'cpf'),
-      mode: toFormText(module.mode || 'basic'),
+      mode: 'full',
       source: toFormText(module.source || 'apibrasil'),
       dataset_key: toFormText(module.dataset_key),
       service_name: toFormText(module.service_name),
@@ -214,18 +220,22 @@ export function CatalogPage() {
       className: 'w-[14%]',
       render: (module) => (
         <div className="min-w-0">
-          <div className="break-words font-medium text-white">{module.label ?? module.module_key}</div>
+          <div className="break-words font-medium text-white">
+            {isPublicModuleKey(module.module_key) ? publicModuleLabels[module.module_key!] : module.label ?? module.module_key}
+          </div>
           <div className="break-all font-mono text-[10px] text-slate-400">{module.module_key}</div>
         </div>
       ),
     },
     {
       header: 'Consulta',
-      className: 'w-[12%]',
+      className: 'w-[11%]',
       render: (module) => (
         <div>
-          <div>{entityLabels[module.entity ?? ''] ?? module.entity ?? '-'}</div>
-          <div className="text-slate-400">{module.key_type ?? '-'} · {modeLabels[module.mode || 'basic'] ?? module.mode}</div>
+          <div>{entityLabels[module.entity ?? ''] ?? 'Indisponível'}</div>
+          <div className="text-slate-400">
+            {module.key_type ?? '-'} · {isPublicModuleKey(module.module_key) ? 'Completa' : 'Indisponível'}
+          </div>
         </div>
       ),
     },
@@ -236,29 +246,38 @@ export function CatalogPage() {
     },
     {
       header: 'Dataset ou serviço',
-      className: 'w-[13%] break-all',
+      className: 'w-[12%] break-all',
       render: (module) => module.dataset_key ?? module.service_name ?? '-',
     },
     {
       header: 'Endpoint',
-      className: 'w-[14%] break-all font-mono text-[10px]',
+      className: 'w-[12%] break-all font-mono text-[10px]',
       render: (module) => module.endpoint ?? '-',
     },
     { header: 'Custo', className: 'w-[6%] whitespace-nowrap', render: (module) => formatCurrency(module.cost_cents) },
     {
       header: 'Saldo da API',
-      className: 'w-[7%] whitespace-nowrap',
+      className: 'w-[6%] whitespace-nowrap',
       render: (module) => (module.balance_cents === null ? '-' : formatCurrency(module.balance_cents)),
     },
-    { header: 'Telegram', className: 'w-[7%]', render: (module) => (module.active ? 'Ativo' : 'Inativo') },
+    {
+      header: 'Telegram',
+      className: 'w-[7%]',
+      render: (module) => {
+        if (!isPublicModuleKey(module.module_key)) {
+          return 'Indisponível';
+        }
+        return module.active ? 'Ativo' : 'Inativo';
+      },
+    },
     {
       header: 'Atualizado',
-      className: 'w-[10%] break-words',
+      className: 'w-[8%] break-words',
       render: (module) => formatDateTime(module.updated_at),
     },
     {
       header: 'Ações',
-      className: 'w-[8%]',
+      className: 'w-[15%]',
       render: (module) => (
         <RowActions
           disabled={savingId === module.module_key}

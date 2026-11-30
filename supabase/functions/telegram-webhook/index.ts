@@ -188,6 +188,19 @@ const VALUE_TRANSLATIONS: Record<string, string> = {
   recall: 'chamado de segurança',
 };
 
+const SENSITIVE_KEYS = new Set([
+  'chassi',
+  'chassis',
+  'chassi_mascarado',
+  'chassis_mascarado',
+  'renavam',
+  'renavam_mascarado',
+]);
+
+function isSensitiveKey(key: string): boolean {
+  return SENSITIVE_KEYS.has(key) || key.endsWith('_mascarado');
+}
+
 function translateValue(value: unknown): string {
   const text = String(value);
   return VALUE_TRANSLATIONS[text.trim().toLowerCase()] ?? text;
@@ -269,7 +282,7 @@ function fieldLabel(key: string): string | null {
     roubo_furto: 'Roubo/furto',
     leilao: 'Leilão',
     comunicacao_venda: 'Comunicação de venda',
-    fipe: 'Fipe',
+    fipe: 'FIPE',
     registro: 'Registro',
     indicadores: 'Indicadores',
     registration_status: 'Situação cadastral',
@@ -332,8 +345,13 @@ function fieldLabel(key: string): string | null {
     gearbox_number: 'Número do câmbio',
     body_type: 'Carroceria',
     kind: 'Espécie',
+    line: 'Linha',
+    group: 'Grupo',
     type: 'Tipo',
     origin: 'Procedência',
+    assembly_type: 'Tipo de montagem',
+    billed_document_type: 'Documento do faturado',
+    importer_document_type: 'Documento do importador',
     nationality: 'Nacionalidade',
     displacement_cc: 'Cilindrada',
     axle_count: 'Eixos',
@@ -480,12 +498,8 @@ function formatFields(value: unknown, keys: string[]): string {
   }
   const row = asRow(value);
   return keys
-    .filter((key) => row[key] !== null && row[key] !== undefined && row[key] !== '')
-    .map((key) => {
-      const label = fieldLabel(key);
-      return label ? `${label}: ${displayValue(row[key])}` : null;
-    })
-    .filter((item): item is string => item !== null)
+    .map((key) => formatDisplayEntry(key, row[key]))
+    .filter((item): item is string => item !== null && item !== '')
     .join(' | ');
 }
 
@@ -529,6 +543,20 @@ function formatBool(value: unknown): string {
   return displayValue(value);
 }
 
+function formatDisplayEntry(key: string, value: unknown): string | null {
+  if (isSensitiveKey(key) || value === null || value === undefined || value === '') {
+    return null;
+  }
+  const label = fieldLabel(key);
+  if (!label) {
+    return null;
+  }
+  const formatted = key.endsWith('_cents') && Number.isFinite(Number(value))
+    ? formatMoney(Number(value))
+    : displayValue(value);
+  return `${label}: ${formatted}`;
+}
+
 function displayValue(value: unknown): string {
   if (value === null || value === undefined || value === '') {
     return '-';
@@ -545,12 +573,8 @@ function displayValue(value: unknown): string {
   }
   if (typeof value === 'object') {
     const items = Object.entries(value as Row)
-      .filter(([, entryValue]) => entryValue !== null && entryValue !== undefined && entryValue !== '')
-      .map(([key, entryValue]) => {
-        const label = fieldLabel(key);
-        return label ? `${label}: ${displayValue(entryValue)}` : null;
-      })
-      .filter((item): item is string => item !== null);
+      .map(([key, entryValue]) => formatDisplayEntry(key, entryValue))
+      .filter((item): item is string => item !== null && item !== '');
     return items.length > 0 ? items.join(' | ') : '-';
   }
   return String(value);
@@ -564,12 +588,9 @@ function pushSection(lines: string[], title: string, value: unknown, skip?: Set<
         return displayValue(entry);
       }
       const fields = Object.entries(entry as Row)
-        .filter(([key, entryValue]) => !skip?.has(key) && entryValue !== null && entryValue !== undefined && entryValue !== '')
-        .map(([key, entryValue]) => {
-          const label = fieldLabel(key);
-          return label ? `${label}: ${displayValue(entryValue)}` : null;
-        })
-        .filter((item): item is string => item !== null);
+        .filter(([key]) => !skip?.has(key))
+        .map(([key, entryValue]) => formatDisplayEntry(key, entryValue))
+        .filter((item): item is string => item !== null && item !== '');
       if (fields.length === 1) {
         return fields[0].replace(/^[^:]*: /, '');
       }
@@ -584,6 +605,36 @@ function pushSection(lines: string[], title: string, value: unknown, skip?: Set<
   for (const item of items) {
     lines.push(`• ${item}`);
   }
+}
+
+function pushFipe(lines: string[], value: unknown): void {
+  const source = Array.isArray(value) ? value : value && typeof value === 'object' ? [value] : [];
+  const items = source.map((entry) => {
+    const candidate = asRow(entry);
+    const fields: Array<[string, unknown]> = [
+      ['Marca', firstValue(candidate.brand, candidate.marca)],
+      ['Modelo', firstValue(candidate.model, candidate.modelo)],
+      ['Combustível', firstValue(candidate.fuel, candidate.combustivel)],
+      ['Pontuação', candidate.score],
+      ['Código FIPE', firstValue(candidate.fipe_code, candidate.fipeCode, candidate.codigo_fipe)],
+      ['Ano/modelo', firstValue(candidate.model_year, candidate.modelYear, candidate.ano_modelo)],
+      ['Valor', firstValue(candidate.value_cents, candidate.valueCents, candidate.average_price_cents, candidate.averagePriceCents)],
+      ['Mês de referência', firstValue(candidate.reference_month, candidate.referenceMonth)],
+    ];
+    return fields
+      .filter(([, entryValue]) => entryValue !== null && entryValue !== undefined && entryValue !== '')
+      .map(([label, entryValue]) => {
+        const formatted = label === 'Valor' && Number.isFinite(Number(entryValue))
+          ? formatMoney(Number(entryValue))
+          : displayValue(entryValue);
+        return `${label}: ${formatted}`;
+      })
+      .join(' | ');
+  }).filter((item) => item !== '');
+  if (items.length === 0) {
+    return;
+  }
+  lines.push('', '── FIPE ──', ...items.map((item) => `• ${item}`));
 }
 
 function formatPfDetails(row: Row): string {
@@ -705,12 +756,9 @@ function formatVehicleDetails(row: Row): string {
     lines.push('', '── Endereço de registro ──', `• ${registrationAddress}`);
   }
   const alertLines = Object.entries(alertas)
-    .filter(([key, value]) => key !== 'historico' && value !== null && value !== undefined && value !== '')
-    .map(([key, value]) => {
-      const label = fieldLabel(key);
-      return label ? `• ${label}: ${displayValue(value)}` : null;
-    })
-    .filter((item): item is string => item !== null);
+    .filter(([key, value]) => key !== 'historico' && !isSensitiveKey(key) && value !== null && value !== undefined && value !== '')
+    .map(([key, value]) => formatDisplayEntry(key, value))
+    .filter((item): item is string => item !== null && item !== '');
   if (alertLines.length > 0) {
     lines.push('', '── Alertas ──', ...alertLines);
   }
@@ -719,12 +767,8 @@ function formatVehicleDetails(row: Row): string {
     const historyLines = history.slice(0, 10).map((item) => {
       const entry = asRow(item);
       return Object.entries(entry)
-        .filter(([key, value]) => key !== 'chassi' && value !== null && value !== undefined && value !== '')
-        .map(([key, value]) => {
-          const label = fieldLabel(key);
-          return label ? `${label}: ${displayValue(value)}` : null;
-        })
-        .filter((item): item is string => item !== null)
+        .map(([key, value]) => formatDisplayEntry(key, value))
+        .filter((item): item is string => item !== null && item !== '')
         .join(' | ');
     }).filter((item) => item !== '');
     if (historyLines.length > 0) {
@@ -735,13 +779,15 @@ function formatVehicleDetails(row: Row): string {
     }
   }
   const attributes = asRow(row.atributos);
+  pushFipe(lines, firstValue(attributes.fipe, attributes.fipe_candidates, attributes.fipeCandidates));
   const details = formatFields(attributes, [
-    'fipe', 'registro', 'indicadores', 'renainf', 'renajud', 'siniav', 'leilao', 'recall',
+    'registro', 'indicadores', 'renainf', 'renajud', 'siniav', 'leilao', 'recall',
     'comunicacao_venda', 'sale_communication', 'invoiced', 'importation', 'crlv_issued_at',
     'crv_issued_at', 'chassis_remarked', 'chassis_remark_description', 'fuel', 'engine_number',
     'gearbox_number', 'body_type', 'segment', 'subsegment', 'power', 'displacement_cc',
     'axle_count', 'passenger_capacity', 'total_gross_weight', 'max_traction_capacity',
-    'issuance_pending', 'alarm', 'alternative_plate', 'submodel', 'version',
+    'issuance_pending', 'alarm', 'alternative_plate', 'submodel', 'version', 'kind', 'line',
+    'group', 'origin', 'nationality', 'assembly_type', 'billed_document_type', 'importer_document_type',
   ]);
   if (details !== '') {
     lines.push('', '── Detalhes do veículo ──', ...details.split(' | ').map((item) => `• ${item}`));
