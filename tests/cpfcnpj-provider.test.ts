@@ -51,11 +51,26 @@ describe('adapter CPF.CNPJ API', () => {
     expect(init.headers).toEqual({ Accept: 'application/json' });
   });
 
-  it.each([21, 22, 24, 29, 10])(
+  it.each([21, 3, 22, 24, 29, 10])(
     'mantém os campos de resultado no nível raiz do pacote síncrono %d',
     async (packageId) => {
       vi.stubEnv('CPF_CNPJ_API_TOKEN', 'test-token');
-      const payload = { nome: 'Pessoa Exemplo', situacao: 'ATIVA' };
+      const payload = packageId === 3
+        ? {
+          nome: 'Pessoa Exemplo',
+          data_nascimento: '01/01/1980',
+          genero: 'F',
+          endereco: {
+            logradouro: 'Rua Exemplo',
+            numero: '123',
+            complemento: 'Apto 4',
+            bairro: 'Centro',
+            cidade: 'São Paulo',
+            uf: 'SP',
+            cep: '01000000',
+          },
+        }
+        : { nome: 'Pessoa Exemplo', situacao: 'ATIVA' };
       vi.stubGlobal('fetch', vi.fn(async () => json({
         status: 1,
         pacoteUsado: packageId,

@@ -27,10 +27,10 @@ describe('atualização de saldo de pacotes CPF.CNPJ API', () => {
 
     const result = await syncApiCatalog(store);
 
-    expect(result.modules).toBe(10);
+    expect(result.modules).toBe(11);
     expect(result.skipped).toBe(0);
     expect(result.alerts).toEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(10);
+    expect(fetchMock).toHaveBeenCalledTimes(11);
     expect(fetchMock.mock.calls.map(([url]) => String(url)).sort()).toEqual(
       CPF_CNPJ_QUERY_DEFINITIONS
         .map((definition) => `https://api.cpfcnpj.com.br/cpfcnpj_test_token/saldo/${definition.packageId}`)

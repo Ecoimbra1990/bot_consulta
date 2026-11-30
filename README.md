@@ -80,7 +80,7 @@ Se o projeto for Cloudflare Pages clássico, mantenha apenas build/output (`dist
 
 Os módulos são organizados em grupos no Telegram e podem ser ativados, removidos, reagrupados e reprecificados no painel:
 
-- CPF: Lookalike (#21), H — relacionamentos (#14), Programas Sociais (#22), CNS (#24), CNH (#29) e Crédito Completo PF + Cadastro Positivo (#315).
+- CPF: consulta básica Lookalike (#21), endereço completo CPF F (#3), H — relacionamentos (#14), Programas Sociais (#22), CNS (#24), CNH (#29) e Crédito Completo PF + Cadastro Positivo (#315).
 - CNPJ: C (#10).
 - Placa: Bin Nacional Completa (#503) e Leilão Plus (#513).
 - CPF ou CNPJ: Protestos em Cartório Nacional (#303).
@@ -88,11 +88,13 @@ Os módulos são organizados em grupos no Telegram e podem ser ativados, removid
 
 O adapter CPF.CNPJ usa `GET https://api.cpfcnpj.com.br/{token}/{pacote}/{documento}`; o token no caminho da URL deve permanecer secreto e está vinculado ao IP de saída do servidor. Configure `CPF_CNPJ_API_TOKEN` e permita o IP de saída no painel do provedor. CNPJ alfanumérico é enviado em maiúsculas e sem pontuação. Resultados de pacotes síncronos são extraídos dos campos de resposta fora do envelope; nos pacotes assíncronos, o resultado é extraído do campo `data`. Respostas antigas no cache são renormalizadas a partir do retorno bruto criptografado, sem uma nova chamada cobrada ao provedor.
 
+CPF F (#3) retorna nome, nascimento, gênero e endereço completo. O custo de provedor é R$ 1,35; o preço inicial do bot é R$ 2,25 (margem bruta de 40%) e pode ser alterado no catálogo.
+
 O adapter APIBrasil usa `POST https://gateway.apibrasil.io/api/v2` com `Authorization: Bearer ...`; configure `APIBRASIL_TOKEN` como segredo do backend. O painel não aceita URLs ou credenciais arbitrárias: novos tipos de provedor exigem um adapter suportado no código. Os custos iniciais dos módulos APIBrasil seguem os valores publicados pelo provedor e usam margem bruta padrão de 25%, editável por módulo; cobrança sugerida = custo ÷ (1 − margem), arredondada para centavos.
 
 Na APIBrasil, a Certidão Estadual PJ usa `/consulta/cnpj/credits`, Antecedentes PF envia o tipo `antecedentes-criminais-pf`, e a consulta TRF valida a região de 1 a 6 e a envia como número. A migration `0023_apibrasil_contract_alignment.sql` atualiza os metadados desses módulos nas bases existentes.
 
-O Telegram coleta os campos de cada consulta em etapas, valida-os e armazena temporariamente o estado da coleta criptografado. Consultas com dados pessoais só podem ser iniciadas no chat privado. Erros HTTP e erros de negócio APIBrasil (inclusive erro informado no corpo com HTTP 200) não são tratados como sucesso; falhas na consulta estornam o valor reservado. A ação “Sincronizar catálogo” atualiza somente os saldos de pacotes CPF.CNPJ pela rota `/saldo/{pacote}`.
+Antes de executar qualquer consulta, o Telegram exibe o valor máximo e o saldo disponível e solicita confirmação explícita; consultas atendidas pelo cache não são cobradas, e qualquer mudança na cotação exige nova confirmação. O Telegram coleta os campos de cada consulta em etapas, valida-os e armazena temporariamente o estado da coleta criptografado. Consultas com dados pessoais só podem ser iniciadas no chat privado. Erros HTTP e erros de negócio APIBrasil (inclusive erro informado no corpo com HTTP 200) não são tratados como sucesso; falhas na consulta estornam o valor reservado. A ação “Sincronizar catálogo” atualiza somente os saldos de pacotes CPF.CNPJ pela rota `/saldo/{pacote}`.
 
 ## Administração de usuários
 

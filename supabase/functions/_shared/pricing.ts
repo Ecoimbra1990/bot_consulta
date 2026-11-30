@@ -20,6 +20,7 @@ export type QueryMode = 'basic' | 'full';
 
 const MODULE_FALLBACK_PRICES: Record<string, number> = {
   'cpf-lookalike': 70,
+  'cpf-f': 225,
   'cpf-h': 60,
   'cpf-programas-sociais': 50,
   'cpf-cns': 60,

@@ -7,7 +7,7 @@ import { config, validateRuntime } from '../_shared/env.ts';
 import { acceptConsent, exportUserData, hasConsent, requestDeletion } from '../_shared/dsr.ts';
 import { activeModules, isAsyncQuery, publicQueryFor, type ActiveModule } from '../_shared/modules.ts';
 import { formatMoney, packagePaymentSummary, priceTable, resolvePrice, WELCOME_BONUS_CENTS } from '../_shared/pricing.ts';
-import { PermissionError, runQuery, validateQueryInputField } from '../_shared/queries.ts';
+import { PermissionError, QueryPriceChangedError, runQuery, validateQueryInputField } from '../_shared/queries.ts';
 import { createStore } from '../_shared/store.ts';
 import { getApiBrasilPdfUrl, omitPdfLinks } from '../_shared/telegram-documents.ts';
 import { findWalletUserByTelegram, resolveOrCreateWalletUser } from '../_shared/telegram-users.ts';
@@ -100,6 +100,12 @@ function modulePrompt(module: ActiveModule, fieldIndex = 0): string {
 
 function kbCancelModule(): InlineKeyboard {
   return new InlineKeyboard().text('Cancelar consulta', 'module:cancel');
+}
+
+function kbQueryConfirmation(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text('Confirmar consulta', 'query:confirm')
+    .text('Cancelar', 'query:cancel');
 }
 
 function kbConsent(): InlineKeyboard {
@@ -972,10 +978,103 @@ async function runAndReply(
     await ctx.reply('Por segurança, consultas e resultados com dados pessoais só podem ser enviados no chat privado do bot.');
     return;
   }
+  const tgUser = ctx.from;
+  if (!tgUser) {
+    await ctx.reply('Não foi possível identificar sua conta do Telegram.');
+    return;
+  }
+  try {
+    const access = await ensureAccess(tgUser);
+    if (!access.ok || !access.user) {
+      await ctx.reply(access.message);
+      return;
+    }
+    const price = await resolvePrice(store, input.entity, input.keyType, input.mode ?? 'basic', input.moduleKey);
+    const balance = await getWalletBalance(store, String(access.user.id));
+    await writeState(sessionKey(ctx.chat.id, tgUser.id), tgUser.id, 'query_confirmation', {
+      confirmation_encrypted: await encryptText(JSON.stringify({
+        input,
+        expectedPriceCents: price.priceCents,
+      })),
+    });
+    const missing = Math.max(0, price.priceCents - balance);
+    const balanceInfo = missing > 0
+      ? `Saldo atual: ${formatMoney(balance)} (faltam ${formatMoney(missing)}).`
+      : `Saldo atual: ${formatMoney(balance)}.`;
+    await ctx.reply([
+      `Consulta: ${price.moduleLabel}`,
+      `Valor máximo: ${formatMoney(price.priceCents)}`,
+      balanceInfo,
+      'Ao confirmar, você autoriza a consulta e o débito desse valor.',
+      'Resultados válidos em cache não são cobrados.',
+      'Deseja continuar?',
+    ].join('\n'), { reply_markup: kbQueryConfirmation() });
+  } catch (error) {
+    console.error('Falha ao preparar confirmação de preço da consulta', error);
+    await ctx.reply(
+      `Não foi possível confirmar o preço: ${error instanceof Error ? error.message : 'erro interno'}. Nenhuma consulta foi executada.`,
+    );
+  }
+}
+
+interface QueryInput {
+  entity: string;
+  keyType: string;
+  keyValue: string;
+  mode?: 'basic' | 'full';
+  moduleKey?: string;
+  inputs?: Row;
+}
+
+function parsePendingQueryConfirmation(serialized: string): { input: QueryInput; expectedPriceCents: number } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(serialized);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const confirmation = parsed as Row;
+  const rawInput = confirmation.input;
+  const expectedPriceCents = Number(confirmation.expectedPriceCents);
+  if (!rawInput || typeof rawInput !== 'object' || Array.isArray(rawInput)
+    || !Number.isSafeInteger(expectedPriceCents) || expectedPriceCents < 0) {
+    return null;
+  }
+  const queryInput = rawInput as Row;
+  if (typeof queryInput.entity !== 'string'
+    || typeof queryInput.keyType !== 'string'
+    || typeof queryInput.keyValue !== 'string'
+    || (queryInput.mode !== undefined && queryInput.mode !== 'basic' && queryInput.mode !== 'full')
+    || (queryInput.moduleKey !== undefined && typeof queryInput.moduleKey !== 'string')
+    || (queryInput.inputs !== undefined
+      && (!queryInput.inputs || typeof queryInput.inputs !== 'object' || Array.isArray(queryInput.inputs)))) {
+    return null;
+  }
+  return {
+    input: {
+      entity: queryInput.entity,
+      keyType: queryInput.keyType,
+      keyValue: queryInput.keyValue,
+      mode: queryInput.mode as QueryInput['mode'],
+      moduleKey: queryInput.moduleKey as string | undefined,
+      inputs: queryInput.inputs as Row | undefined,
+    },
+    expectedPriceCents,
+  };
+}
+
+async function startConfirmedQuery(
+  ctx: ReplyContext,
+  input: QueryInput,
+  expectedPriceCents: number,
+): Promise<void> {
   const definition = publicQueryFor(input.entity, input.keyType, input.mode ?? 'basic', input.moduleKey);
   if (definition && isAsyncQuery(definition)) {
     await ctx.reply(`${definition.label}: consulta recebida. Pode levar alguns minutos; enviarei o resultado neste chat.`);
-    const task = executeAndReply(ctx, input).catch(async (error: unknown) => {
+    const task = executeAndReply(ctx, input, expectedPriceCents).catch(async (error: unknown) => {
       console.error('Falha ao concluir consulta assíncrona', error);
       await ctx.reply(
         'Ocorreu uma falha ao finalizar a consulta. Confira o histórico e o saldo antes de tentar novamente; se necessário, contate o suporte.',
@@ -991,19 +1090,14 @@ async function runAndReply(
     }
     return;
   }
-  await executeAndReply(ctx, input);
+  await executeAndReply(ctx, input, expectedPriceCents);
 }
 
-interface QueryInput {
-  entity: string;
-  keyType: string;
-  keyValue: string;
-  mode?: 'basic' | 'full';
-  moduleKey?: string;
-  inputs?: Row;
-}
-
-async function executeAndReply(ctx: ReplyContext, input: QueryInput): Promise<void> {
+async function executeAndReply(
+  ctx: ReplyContext,
+  input: QueryInput,
+  expectedPriceCents?: number,
+): Promise<void> {
   const tgUser = ctx.from!;
   const user = await findWalletUserByTelegram(store, tgUser.id);
   if (!user) {
@@ -1020,8 +1114,13 @@ async function executeAndReply(ctx: ReplyContext, input: QueryInput): Promise<vo
       mode: input.mode ?? 'basic',
       moduleKey: input.moduleKey,
       inputs: input.inputs,
+      expectedPriceCents,
     });
   } catch (error) {
+    if (error instanceof QueryPriceChangedError) {
+      await runAndReply(ctx, input);
+      return;
+    }
     if (error instanceof InsufficientBalanceError) {
       await replyInsufficient(ctx, user, input);
       return;
@@ -1128,6 +1227,7 @@ bot.on('callback_query:data', async (ctx) => {
   const data = ctx.callbackQuery.data;
   const key = sessionKey(ctx.chat?.id ?? ctx.from!.id, ctx.from!.id);
   const tgUser = ctx.from!;
+  let callbackAnswered = false;
   try {
     if (data === 'consent:accept') {
       const user = await getOrCreateUser(tgUser);
@@ -1247,6 +1347,45 @@ bot.on('callback_query:data', async (ctx) => {
       await ctx.reply(`Escolha uma consulta em ${group.group}:`, { reply_markup: await kbGroup(groupOrder) });
       return;
     }
+    if (data === 'query:cancel') {
+      const pending = await readState(key);
+      if (pending.state !== 'query_confirmation') {
+        await ctx.reply('Não há consulta aguardando cancelamento.');
+        return;
+      }
+      await clearState(key);
+      await ctx.reply('Consulta cancelada. Nenhum valor foi cobrado.', { reply_markup: await kbMain() });
+      return;
+    }
+    if (data === 'query:confirm') {
+      if (ctx.chat?.type !== 'private') {
+        await ctx.reply('Por segurança, consultas só podem ser iniciadas no chat privado do bot.');
+        return;
+      }
+      const access = await ensureAccess(tgUser);
+      if (!access.ok) {
+        await clearState(key);
+        await ctx.reply(access.message);
+        return;
+      }
+      const pending = await readState(key);
+      if (pending.state !== 'query_confirmation') {
+        await ctx.reply('Não há consulta aguardando confirmação. Inicie novamente pelo menu.');
+        return;
+      }
+      const decrypted = await decryptText(String(pending.data.confirmation_encrypted ?? ''));
+      const confirmation = decrypted ? parsePendingQueryConfirmation(decrypted) : null;
+      if (!confirmation) {
+        await clearState(key);
+        await ctx.reply('A confirmação expirou ou não pôde ser recuperada. Inicie novamente pelo menu.');
+        return;
+      }
+      await clearState(key);
+      await ctx.answerCallbackQuery({ text: 'Preço confirmado. Iniciando consulta.' });
+      callbackAnswered = true;
+      await startConfirmedQuery(ctx, confirmation.input, confirmation.expectedPriceCents);
+      return;
+    }
     if (data === 'module:cancel') {
       await clearState(key);
       await ctx.reply('Consulta cancelada.', { reply_markup: await kbMain() });
@@ -1306,7 +1445,9 @@ bot.on('callback_query:data', async (ctx) => {
       return;
     }
   } finally {
-    await ctx.answerCallbackQuery();
+    if (!callbackAnswered) {
+      await ctx.answerCallbackQuery();
+    }
   }
 });
 
@@ -1449,6 +1590,13 @@ bot.on('message:text', async (ctx) => {
       mode: module.mode,
       moduleKey,
     });
+  }
+
+  if (state === 'query_confirmation') {
+    await ctx.reply('Use os botões para confirmar ou cancelar a consulta.', {
+      reply_markup: kbQueryConfirmation(),
+    });
+    return;
   }
 
   await clearState(key);

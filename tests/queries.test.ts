@@ -214,6 +214,60 @@ describe('execução de consultas', () => {
     expect(result.charged_cents).toBe(70);
   });
 
+  it('envia CPF F ao pacote #3 e aplica o custo e a margem configurados', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    await store.insert('api_modules', normalizeModuleInput({
+      module_key: 'cpf-f',
+      cost_cents: 135,
+      margin_percent: 40,
+    }));
+    const provider = fakeProvider();
+
+    const result = await runQuery(store, {
+      userId: 'u1',
+      entity: 'PF',
+      keyType: 'cpf',
+      keyValue: '52998224725',
+      moduleKey: 'cpf-f',
+      provider,
+    });
+
+    expect(result.status).toBe('completed');
+    expect(provider.queryModule).toHaveBeenCalledWith(
+      expect.objectContaining({ moduleKey: 'cpf-f', packageId: 3 }),
+      '52998224725',
+    );
+    expect(result.cost_cents).toBe(135);
+    expect(result.charged_cents).toBe(225);
+  });
+
+  it('não executa nem cobra se o preço mudar depois de exibido ao usuário', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    await store.insert('api_modules', normalizeModuleInput({
+      module_key: 'cpf-f',
+      cost_cents: 135,
+      margin_percent: 40,
+    }));
+    await store.update('api_modules', 'cpf-f', { cost_cents: 150 }, 'module_key');
+    const provider = fakeProvider();
+
+    await expect(runQuery(store, {
+      userId: 'u1',
+      entity: 'PF',
+      keyType: 'cpf',
+      keyValue: '52998224725',
+      moduleKey: 'cpf-f',
+      expectedPriceCents: 225,
+      provider,
+    })).rejects.toMatchObject({ name: 'QueryPriceChangedError', currentPriceCents: 250 });
+
+    expect(provider.queryModule).not.toHaveBeenCalled();
+    expect(await store.count('queries')).toBe(0);
+    expect(await balance(store, 'u1')).toBe(100_000);
+  });
+
   it('não falha a consulta quando a gravação do cache apresenta erro', async () => {
     const store = new FailingCacheStore();
     await seedUser(store, 'u1');

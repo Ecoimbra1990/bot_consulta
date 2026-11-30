@@ -9,9 +9,10 @@ import { resolvePrice } from '../supabase/functions/_shared/pricing.ts';
 import { MemoryStore } from './helpers/memory-store.ts';
 
 describe('módulos CPF.CNPJ API', () => {
-  it('publica somente os dez pacotes autorizados com os respectivos IDs', () => {
+  it('publica somente os onze pacotes autorizados com os respectivos IDs', () => {
     expect(CPF_CNPJ_QUERY_DEFINITIONS.map(({ moduleKey, packageId }) => [moduleKey, packageId])).toEqual([
       ['cpf-lookalike', 21],
+      ['cpf-f', 3],
       ['cpf-h', 14],
       ['cpf-programas-sociais', 22],
       ['cpf-cns', 24],
@@ -24,6 +25,7 @@ describe('módulos CPF.CNPJ API', () => {
     ]);
     expect(CPF_CNPJ_QUERY_DEFINITIONS.map(({ label }) => label)).toEqual([
       'CPF - Consulta básica',
+      'CPF - Endereço completo',
       'CPF - Relacionamentos',
       'CPF - Programas sociais',
       'CPF - Cartão Nacional de Saúde (CNS)',
@@ -61,6 +63,15 @@ describe('módulos CPF.CNPJ API', () => {
     expect(() => normalizeModuleInput({ module_key: 'bpc', cost_cents: 0 })).toThrow('custo da API deve ser maior que zero');
   });
 
+  it('recria CPF F com custo e margem padrão documentados', () => {
+    expect(normalizeModuleInput({ module_key: 'cpf-f' })).toMatchObject({
+      module_key: 'cpf-f',
+      endpoint: '/3',
+      cost_cents: 135,
+      margin_percent: 40,
+    });
+  });
+
   it('normaliza módulos canônicos e rejeita opções fora do escopo', () => {
     const row = normalizeModuleInput({ module_key: 'cpf-h', cost_cents: 0 });
 
@@ -89,8 +100,8 @@ describe('módulos CPF.CNPJ API', () => {
 
     const modules = await activeModules(store);
 
-    expect(modules).toHaveLength(30);
-    expect(modules.filter((module) => module.source === 'cpfcnpj' && module.entity === 'PF').map((module) => module.packageId)).toEqual([21, 14, 22, 29, 315]);
+    expect(modules).toHaveLength(31);
+    expect(modules.filter((module) => module.source === 'cpfcnpj' && module.entity === 'PF').map((module) => module.packageId)).toEqual([21, 3, 14, 22, 29, 315]);
     expect(modules.filter((module) => module.source === 'cpfcnpj' && module.entity === 'VEICULO').map((module) => module.packageId)).toEqual([503, 513]);
     expect(modules.some((module) => module.moduleKey === 'cpf-cns')).toBe(false);
   });
@@ -108,9 +119,10 @@ describe('módulos CPF.CNPJ API', () => {
     await expect(resolvePrice(store, 'PF', 'cpf', 'full', 'cnpj-c')).rejects.toThrow('Consulta não disponível');
   });
 
-  it('aplica custos e margens individualizados para os dez módulos atuais', async () => {
+  it('aplica custos e margens individualizados para os onze módulos atuais', async () => {
     const store = new MemoryStore();
     const expected = [
+      ['cpf-f', 135, 40, 225],
       ['cpf-programas-sociais', 17, 66, 50],
       ['cpf-h', 23, 61.67, 60],
       ['cpf-cns', 24, 60, 60],
@@ -147,7 +159,7 @@ describe('módulos CPF.CNPJ API', () => {
 
   it('oferece as opções estáticas quando ainda não há linhas configuradas', async () => {
     const modules = await activeModules(new MemoryStore());
-    expect(modules.filter((module) => module.source === 'cpfcnpj').map((module) => module.packageId)).toEqual([21, 14, 22, 24, 29, 10, 303, 315, 503, 513]);
+    expect(modules.filter((module) => module.source === 'cpfcnpj').map((module) => module.packageId)).toEqual([21, 3, 14, 22, 24, 29, 10, 303, 315, 503, 513]);
     expect(modules.filter((module) => module.source === 'apibrasil')).toHaveLength(21);
   });
 });

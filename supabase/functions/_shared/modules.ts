@@ -77,6 +77,7 @@ const apiBrasil = (
 
 export const CPF_CNPJ_QUERY_DEFINITIONS: PublicQueryDefinition[] = [
   cpfcnpj({ moduleKey: 'cpf-lookalike', label: 'CPF - Consulta básica', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 21, menuOrder: 10, cost: 27, margin: 61.43 }),
+  cpfcnpj({ moduleKey: 'cpf-f', label: 'CPF - Endereço completo', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 3, menuOrder: 15, cost: 135, margin: 40 }),
   cpfcnpj({ moduleKey: 'cpf-h', label: 'CPF - Relacionamentos', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 14, menuOrder: 20, cost: 23, margin: 61.67 }),
   cpfcnpj({ moduleKey: 'cpf-programas-sociais', label: 'CPF - Programas sociais', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 22, menuOrder: 30, cost: 17, margin: 66 }),
   cpfcnpj({ moduleKey: 'cpf-cns', label: 'CPF - Cartão Nacional de Saúde (CNS)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 24, menuOrder: 40, cost: 24, margin: 60 }),
@@ -225,7 +226,9 @@ export function normalizeModuleInput(payload: Row): Row {
   if (definition.provider === 'apibrasil' && costCents === 0) {
     throw new Error('O custo da API deve ser maior que zero para módulos APIBrasil');
   }
-  const defaultMargin = definition.provider === 'apibrasil' ? definition.defaultMarginPercent : 50;
+  const defaultMargin = definition.provider === 'apibrasil' || definition.moduleKey === 'cpf-f'
+    ? definition.defaultMarginPercent
+    : 50;
   const marginPercent = percentage(payload.margin_percent ?? payload.marginPercent ?? defaultMargin, 'Margem de lucro');
   const group = text(payload.category ?? payload.group, definition.group);
   if (!ALLOWED_GROUPS.has(group)) {

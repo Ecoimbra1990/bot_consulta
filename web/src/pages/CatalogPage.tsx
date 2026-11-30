@@ -22,6 +22,7 @@ type AvailableModule = {
 
 const publicModuleLabels: Record<string, string> = {
   'cpf-lookalike': 'CPF - Consulta básica',
+  'cpf-f': 'CPF - Endereço completo',
   'cpf-h': 'CPF - Relacionamentos',
   'cpf-programas-sociais': 'CPF - Programas sociais',
   'cpf-cns': 'CPF - Cartão Nacional de Saúde (CNS)',

@@ -237,7 +237,15 @@ export interface RunQueryInput {
   mode?: QueryMode;
   moduleKey?: string;
   inputs?: Row;
+  expectedPriceCents?: number;
   provider?: QueryProvider;
+}
+
+export class QueryPriceChangedError extends Error {
+  constructor(readonly currentPriceCents: number) {
+    super('O preço desta consulta mudou desde a confirmação.');
+    this.name = 'QueryPriceChangedError';
+  }
 }
 
 export async function runQuery(store: Store, input: RunQueryInput): Promise<Row> {
@@ -265,6 +273,9 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
   const inputHash = publicQuery.provider === 'apibrasil' ? `:${JSON.stringify(canonicalInputs)}` : '';
   const keyHash = await sha256Hex(`${input.userId}:${entity}:${keyType}:${mode}:${cacheModuleKey}:${keyValue}${inputHash}`);
   const price = await resolvePrice(store, entity, keyType, mode, input.moduleKey);
+  if (input.expectedPriceCents !== undefined && input.expectedPriceCents !== price.priceCents) {
+    throw new QueryPriceChangedError(price.priceCents);
+  }
   assertSafeMargin(price);
   const now = new Date().toISOString();
   const cached = await store.selectById('query_cache', keyHash, 'key_hash');
