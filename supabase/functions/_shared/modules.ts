@@ -1,6 +1,15 @@
 import type { Row, Store } from './types.ts';
 
 export type QueryMode = 'basic' | 'full';
+export type ProviderName = 'cpfcnpj' | 'apibrasil';
+export type InputType = 'cpf' | 'cnpj' | 'cpf_cnpj' | 'plate' | 'renavam' | 'phone' | 'nis' | 'uf' | 'date' | 'text';
+
+export interface QueryInputField {
+  key: string;
+  label: string;
+  type: InputType;
+  optional?: boolean;
+}
 
 export interface PublicQueryDefinition {
   moduleKey: string;
@@ -8,23 +17,101 @@ export interface PublicQueryDefinition {
   entity: string;
   keyType: string;
   mode: QueryMode;
-  packageId: number;
+  provider: ProviderName;
+  endpoint: string;
+  serviceName: string;
+  group: string;
+  groupOrder: number;
   menuOrder: number;
+  inputFields: QueryInputField[];
+  packageId?: number;
+  apiType?: string;
+  defaultCostCents: number;
+  defaultMarginPercent: number;
 }
 
-export const PUBLIC_QUERY_DEFINITIONS: PublicQueryDefinition[] = [
-  { moduleKey: 'cpf-lookalike', label: 'CPF - Consulta básica', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 21, menuOrder: 10 },
-  { moduleKey: 'cpf-h', label: 'CPF - Relacionamentos', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 14, menuOrder: 20 },
-  { moduleKey: 'cpf-programas-sociais', label: 'CPF - Programas sociais', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 22, menuOrder: 30 },
-  { moduleKey: 'cpf-cns', label: 'CPF - Cartão Nacional de Saúde (CNS)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 24, menuOrder: 40 },
-  { moduleKey: 'cpf-cnh', label: 'CPF - Carteira de Habilitação (CNH)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 29, menuOrder: 50 },
-  { moduleKey: 'cnpj-c', label: 'CNPJ - Consulta cadastral', entity: 'EMPRESA', keyType: 'cnpj', mode: 'full', packageId: 10, menuOrder: 60 },
-  { moduleKey: 'bin-nacional-completa', label: 'Veículo - Dados completos pela placa', entity: 'VEICULO', keyType: 'placa', mode: 'full', packageId: 503, menuOrder: 70 },
-  { moduleKey: 'leilao-plus', label: 'Veículo - Histórico de leilão', entity: 'VEICULO', keyType: 'placa', mode: 'full', packageId: 513, menuOrder: 80 },
-  { moduleKey: 'protestos-cartorio-nacional', label: 'CPF/CNPJ - Protestos em cartório', entity: 'DOCUMENTO', keyType: 'cpf_cnpj', mode: 'full', packageId: 303, menuOrder: 90 },
-  { moduleKey: 'credito-completo-pf-cadastro-positivo', label: 'CPF - Crédito e Cadastro Positivo', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 315, menuOrder: 100 },
+const cpf = (key = 'cpf'): QueryInputField => ({ key, label: 'CPF', type: 'cpf' });
+const cnpj = (key = 'cnpj'): QueryInputField => ({ key, label: 'CNPJ', type: 'cnpj' });
+const document = (): QueryInputField => ({ key: 'documento', label: 'CPF ou CNPJ', type: 'cpf_cnpj' });
+const plate = (): QueryInputField => ({ key: 'placa', label: 'Placa', type: 'plate' });
+const renavam = (): QueryInputField => ({ key: 'renavam', label: 'RENAVAM', type: 'renavam' });
+const uf = (): QueryInputField => ({ key: 'uf', label: 'Estado (UF)', type: 'uf' });
+const textField = (key: string, label: string): QueryInputField => ({ key, label, type: 'text' });
+const dateField = (key: string, label: string, optional = false): QueryInputField => ({ key, label, type: 'date', optional });
+
+const cpfcnpj = (definition: Omit<PublicQueryDefinition, 'provider' | 'group' | 'groupOrder' | 'inputFields' | 'endpoint' | 'serviceName' | 'defaultCostCents' | 'defaultMarginPercent'> & { cost: number; margin: number }): PublicQueryDefinition => {
+  const { cost, margin, ...query } = definition;
+  return {
+    ...query,
+    provider: 'cpfcnpj',
+    group: definition.entity === 'VEICULO' ? 'Veículos' : 'CPF, CNPJ e crédito',
+    groupOrder: definition.entity === 'VEICULO' ? 20 : 10,
+    inputFields: [{
+      key: definition.keyType,
+      label: definition.keyType === 'cnpj' ? 'CNPJ' : definition.keyType === 'cpf_cnpj' ? 'CPF ou CNPJ' : definition.keyType === 'placa' ? 'Placa' : 'CPF',
+      type: definition.keyType === 'cnpj' ? 'cnpj' : definition.keyType === 'cpf_cnpj' ? 'cpf_cnpj' : definition.keyType === 'placa' ? 'plate' : 'cpf',
+    }],
+    endpoint: `/${definition.packageId}`,
+    serviceName: String(definition.packageId),
+    defaultCostCents: cost,
+    defaultMarginPercent: margin,
+  };
+};
+
+const apiBrasil = (
+  definition: Omit<PublicQueryDefinition, 'provider' | 'defaultCostCents' | 'defaultMarginPercent' | 'serviceName'> & {
+    apiType: string;
+    cost: number;
+  },
+): PublicQueryDefinition => {
+  const { cost, ...query } = definition;
+  return {
+    ...query,
+    provider: 'apibrasil',
+    serviceName: definition.apiType,
+    defaultCostCents: cost,
+    defaultMarginPercent: 25,
+  };
+};
+
+export const CPF_CNPJ_QUERY_DEFINITIONS: PublicQueryDefinition[] = [
+  cpfcnpj({ moduleKey: 'cpf-lookalike', label: 'CPF - Consulta básica', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 21, menuOrder: 10, cost: 27, margin: 61.43 }),
+  cpfcnpj({ moduleKey: 'cpf-h', label: 'CPF - Relacionamentos', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 14, menuOrder: 20, cost: 23, margin: 61.67 }),
+  cpfcnpj({ moduleKey: 'cpf-programas-sociais', label: 'CPF - Programas sociais', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 22, menuOrder: 30, cost: 17, margin: 66 }),
+  cpfcnpj({ moduleKey: 'cpf-cns', label: 'CPF - Cartão Nacional de Saúde (CNS)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 24, menuOrder: 40, cost: 24, margin: 60 }),
+  cpfcnpj({ moduleKey: 'cpf-cnh', label: 'CPF - Carteira de Habilitação (CNH)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 29, menuOrder: 50, cost: 50, margin: 58.33 }),
+  cpfcnpj({ moduleKey: 'cnpj-c', label: 'CNPJ - Consulta cadastral', entity: 'EMPRESA', keyType: 'cnpj', mode: 'full', packageId: 10, menuOrder: 60, cost: 36, margin: 60 }),
+  cpfcnpj({ moduleKey: 'bin-nacional-completa', label: 'Veículo - Dados completos pela placa', entity: 'VEICULO', keyType: 'placa', mode: 'full', packageId: 503, menuOrder: 70, cost: 290, margin: 40.82 }),
+  cpfcnpj({ moduleKey: 'leilao-plus', label: 'Veículo - Histórico de leilão', entity: 'VEICULO', keyType: 'placa', mode: 'full', packageId: 513, menuOrder: 80, cost: 2390, margin: 27.36 }),
+  cpfcnpj({ moduleKey: 'protestos-cartorio-nacional', label: 'CPF/CNPJ - Protestos em cartório', entity: 'DOCUMENTO', keyType: 'cpf_cnpj', mode: 'full', packageId: 303, menuOrder: 90, cost: 450, margin: 40 }),
+  cpfcnpj({ moduleKey: 'credito-completo-pf-cadastro-positivo', label: 'CPF - Crédito e Cadastro Positivo', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 315, menuOrder: 100, cost: 1390, margin: 30.15 }),
 ];
 
+export const APIBRASIL_QUERY_DEFINITIONS: PublicQueryDefinition[] = [
+  apiBrasil({ moduleKey: 'dados-busca-telefone', label: 'Telefone - Busca cadastral', entity: 'TELEFONE', keyType: 'telefone', mode: 'full', endpoint: '/consulta/dados-busca-telefone/credits', apiType: 'dados-busca-telefone', group: 'CPF, CNPJ e telefone', groupOrder: 10, menuOrder: 110, inputFields: [{ key: 'telefone', label: 'Telefone com DDD', type: 'phone' }], cost: 440 }),
+  apiBrasil({ moduleKey: 'multas-renainf', label: 'Veículo - Multas RENAINF', entity: 'VEICULO', keyType: 'placa', mode: 'full', endpoint: '/consulta/veiculos/credits', apiType: 'renainf', group: 'Veículos', groupOrder: 20, menuOrder: 120, inputFields: [plate()], cost: 345 }),
+  apiBrasil({ moduleKey: 'restricoes-veiculares', label: 'Veículo - Restrições veiculares', entity: 'VEICULO', keyType: 'placa', mode: 'full', endpoint: '/consulta/veiculos/credits', apiType: 'restricoes-veiculares', group: 'Veículos', groupOrder: 20, menuOrder: 130, inputFields: [plate()], cost: 429 }),
+  apiBrasil({ moduleKey: 'documento-crlv-ba', label: 'Veículo - CRLV da Bahia em PDF', entity: 'VEICULO', keyType: 'placa', mode: 'full', endpoint: '/consulta/veiculos/credits', apiType: 'documento-crlv-ba', group: 'Veículos', groupOrder: 20, menuOrder: 140, inputFields: [plate(), renavam(), cpf()], cost: 3000 }),
+  apiBrasil({ moduleKey: 'cadin-estadual', label: 'CADIN Estadual de Inadimplentes', entity: 'DOCUMENTO', keyType: 'cpf_cnpj', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'cadin-estadual', group: 'Certidões estaduais e municipais', groupOrder: 40, menuOrder: 150, inputFields: [document(), uf()], cost: 79 }),
+  apiBrasil({ moduleKey: 'trf-certidao', label: 'Certidão da Justiça Federal (TRF)', entity: 'DOCUMENTO', keyType: 'cpf_cnpj', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'trf-certidao', group: 'Certidões federais', groupOrder: 30, menuOrder: 160, inputFields: [document(), textField('regiao', 'Região do TRF'), textField('tipo_certidao', 'Tipo de certidão')], cost: 79 }),
+  apiBrasil({ moduleKey: 'trt-consulta', label: 'Certidão de Ações Trabalhistas (TRT)', entity: 'DOCUMENTO', keyType: 'cpf_cnpj', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'trt-consulta', group: 'Certidões estaduais e municipais', groupOrder: 40, menuOrder: 170, inputFields: [document(), uf()], cost: 139 }),
+  apiBrasil({ moduleKey: 'pf-antecedentes', label: 'Certidão de Antecedentes da Polícia Federal', entity: 'PF', keyType: 'cpf', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'pf-antecedentes', group: 'Certidões federais', groupOrder: 30, menuOrder: 180, inputFields: [cpf()], cost: 79 }),
+  apiBrasil({ moduleKey: 'tse-crimes-eleitorais', label: 'Certidão de Crimes Eleitorais', entity: 'PF', keyType: 'cpf', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'tse-crimes-eleitorais', group: 'Certidões eleitorais', groupOrder: 50, menuOrder: 190, inputFields: [cpf(), textField('nome', 'Nome completo'), textField('nome_mae', 'Nome da mãe'), dateField('data_nascimento', 'Data de nascimento')], cost: 79 }),
+  apiBrasil({ moduleKey: 'tse-quitacao-eleitoral', label: 'Certidão de Quitação Eleitoral', entity: 'PF', keyType: 'cpf', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'tse-quitacao-eleitoral', group: 'Certidões eleitorais', groupOrder: 50, menuOrder: 200, inputFields: [cpf(), textField('nome', 'Nome completo'), textField('nome_mae', 'Nome da mãe'), dateField('data_nascimento', 'Data de nascimento')], cost: 79 }),
+  apiBrasil({ moduleKey: 'tj-certidao', label: 'Certidão dos Tribunais de Justiça', entity: 'DOCUMENTO', keyType: 'cpf_cnpj', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'tj-certidao', group: 'Certidões estaduais e municipais', groupOrder: 40, menuOrder: 210, inputFields: [document(), uf(), textField('tipo_certidao', 'Tipo de certidão')], cost: 79 }),
+  apiBrasil({ moduleKey: 'certidao-negativa-de-debitos', label: 'Certidão Estadual PF', entity: 'PF', keyType: 'cpf', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'certidao-negativa-de-debitos', group: 'Certidões estaduais e municipais', groupOrder: 40, menuOrder: 220, inputFields: [cpf(), uf()], cost: 180 }),
+  apiBrasil({ moduleKey: 'certidao-negativa-de-debitos-pj', label: 'Certidão Estadual PJ', entity: 'EMPRESA', keyType: 'cnpj', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'certidao-negativa-de-debitos-pj', group: 'Certidões estaduais e municipais', groupOrder: 40, menuOrder: 230, inputFields: [cnpj(), uf()], cost: 180 }),
+  apiBrasil({ moduleKey: 'certidao-negativa-cnj', label: 'Certidão Negativa CNJ PF', entity: 'PF', keyType: 'cpf', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'certidao-negativa-cnj', group: 'Certidões federais', groupOrder: 30, menuOrder: 240, inputFields: [cpf()], cost: 154 }),
+  apiBrasil({ moduleKey: 'stm-certidao', label: 'Certidão Negativa da Justiça Militar da União', entity: 'PF', keyType: 'cpf', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'stm-certidao', group: 'Certidões federais', groupOrder: 30, menuOrder: 250, inputFields: [cpf()], cost: 79 }),
+  apiBrasil({ moduleKey: 'cnd-municipal', label: 'Certidão Negativa de Débitos Municipais', entity: 'DOCUMENTO', keyType: 'cpf_cnpj', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'cnd-municipal', group: 'Certidões estaduais e municipais', groupOrder: 40, menuOrder: 260, inputFields: [document(), textField('municipio', 'Município (cidade-UF)')], cost: 79 }),
+  apiBrasil({ moduleKey: 'mpf-certidao', label: 'Certidão Negativa do Ministério Público Federal', entity: 'DOCUMENTO', keyType: 'cpf_cnpj', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'mpf-certidao', group: 'Certidões federais', groupOrder: 30, menuOrder: 270, inputFields: [document()], cost: 79 }),
+  apiBrasil({ moduleKey: 'ccd-pf', label: 'Certidão Conjunta de Débitos Federais (PF)', entity: 'PF', keyType: 'cpf', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'ccd-pf', group: 'Certidões federais', groupOrder: 30, menuOrder: 280, inputFields: [cpf(), dateField('data_nascimento', 'Data de nascimento', true)], cost: 95 }),
+  apiBrasil({ moduleKey: 'ccd-pj', label: 'Certidão Conjunta de Débitos PJ', entity: 'EMPRESA', keyType: 'cnpj', mode: 'full', endpoint: '/consulta/cnpj/credits', apiType: 'ccd-pj', group: 'Certidões federais', groupOrder: 30, menuOrder: 290, inputFields: [cnpj()], cost: 192 }),
+  apiBrasil({ moduleKey: 'bolsa-familia-nis', label: 'Parcelas do Bolsa Família por NIS', entity: 'NIS', keyType: 'nis', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'bolsa-familia-nis', group: 'Benefícios sociais', groupOrder: 60, menuOrder: 300, inputFields: [{ key: 'nis', label: 'NIS', type: 'nis' }], cost: 79 }),
+  apiBrasil({ moduleKey: 'bpc', label: 'Parcelas do BPC - Benefício Assistencial', entity: 'PF', keyType: 'cpf', mode: 'full', endpoint: '/consulta/cpf/credits', apiType: 'bpc', group: 'Benefícios sociais', groupOrder: 60, menuOrder: 310, inputFields: [cpf()], cost: 79 }),
+];
+
+export const PUBLIC_QUERY_DEFINITIONS = [...CPF_CNPJ_QUERY_DEFINITIONS, ...APIBRASIL_QUERY_DEFINITIONS];
 export const ASYNC_QUERY_PACKAGE_IDS = new Set([
   ...Array.from({ length: 41 }, (_, index) => index + 300),
   400,
@@ -38,7 +125,11 @@ const DEFAULT_MODULE_KEYS: Record<string, string> = {
   'EMPRESA:cnpj': 'cnpj-c',
   'VEICULO:placa': 'bin-nacional-completa',
   'DOCUMENTO:cpf_cnpj': 'protestos-cartorio-nacional',
+  'TELEFONE:telefone': 'dados-busca-telefone',
 };
+
+const ALLOWED_GROUPS = new Set(PUBLIC_QUERY_DEFINITIONS.map((definition) => definition.group));
+const GROUP_ORDERS = new Map(PUBLIC_QUERY_DEFINITIONS.map((definition) => [definition.group, definition.groupOrder]));
 
 function text(value: unknown, fallback = ''): string {
   return value === null || value === undefined ? fallback : String(value).trim();
@@ -64,6 +155,15 @@ export function publicQueryFor(
   return moduleKey ? PUBLIC_MODULES.get(moduleKey) ?? null : null;
 }
 
+export function moduleDefinition(moduleKey: string): PublicQueryDefinition | null {
+  return PUBLIC_MODULES.get(text(moduleKey)) ?? null;
+}
+
+export function isAsyncQuery(definition: PublicQueryDefinition): boolean {
+  return definition.provider === 'apibrasil'
+    || (definition.packageId !== undefined && ASYNC_QUERY_PACKAGE_IDS.has(definition.packageId));
+}
+
 export function isCompleteModule(row: Row): boolean {
   return PUBLIC_MODULES.has(text(row.module_key));
 }
@@ -79,7 +179,7 @@ export function isPublicModule(row: Row): boolean {
   return entity === definition.entity
     && keyType === definition.keyType
     && mode === 'full'
-    && text(row.source, 'cpfcnpj').toLowerCase() === 'cpfcnpj';
+    && text(row.source, definition.provider).toLowerCase() === definition.provider;
 }
 
 function slugify(value: unknown): string {
@@ -120,37 +220,57 @@ export function normalizeModuleInput(payload: Row): Row {
   if (!definition) {
     throw new Error('Módulo não disponível');
   }
-  const costCents = integer(payload.cost_cents ?? payload.costCents, 'Custo em centavos', true)!;
+  const costCents = integer(payload.cost_cents ?? payload.costCents ?? definition.defaultCostCents, 'Custo em centavos', true)!;
+  if (definition.provider === 'apibrasil' && costCents === 0) {
+    throw new Error('O custo da API deve ser maior que zero para módulos APIBrasil');
+  }
   const marginPercent = percentage(payload.margin_percent ?? payload.marginPercent ?? 50, 'Margem de lucro');
+  const group = text(payload.category ?? payload.group, definition.group);
+  if (!ALLOWED_GROUPS.has(group)) {
+    throw new Error('Grupo do módulo inválido');
+  }
+  const menuOrder = integer(payload.menu_order ?? definition.menuOrder, 'Ordem do menu', true)!;
+  if (menuOrder > 10_000) {
+    throw new Error('Ordem do menu inválida');
+  }
+  const label = text(payload.label, definition.label);
+  if (!label || label.length > 100) {
+    throw new Error('Nome do módulo inválido');
+  }
   return {
     module_key: definition.moduleKey,
-    label: definition.label,
+    label,
+    category: group,
     entity: definition.entity,
     key_type: definition.keyType,
     mode: definition.mode,
-    source: 'cpfcnpj',
+    source: definition.provider,
     dataset_key: null,
-    service_name: String(definition.packageId),
-    endpoint: `/${definition.packageId}`,
+    service_name: definition.serviceName,
+    endpoint: definition.endpoint,
     cost_cents: costCents,
     margin_percent: marginPercent,
     active: payload.active !== false && payload.active !== 'false',
     managed_by: 'admin',
-    menu_order: definition.menuOrder,
+    menu_order: menuOrder,
     payload_json: {
+      provider: definition.provider,
       entity: definition.entity,
       key_type: definition.keyType,
       mode: definition.mode,
-      package_id: definition.packageId,
+      package_id: definition.packageId ?? null,
+      api_type: definition.apiType ?? null,
+      input_fields: definition.inputFields,
+      group,
     },
     updated_at: new Date().toISOString(),
   };
 }
 
 export interface ActiveModule extends PublicQueryDefinition {
-  source: 'cpfcnpj';
-  endpoint: string;
+  source: ProviderName;
   costCents: number;
+  marginPercent: number;
 }
 
 export async function activeModules(store: Store): Promise<ActiveModule[]> {
@@ -166,11 +286,23 @@ export async function activeModules(store: Store): Promise<ActiveModule[]> {
     })
     .map((definition) => {
       const row = byKey.get(definition.moduleKey);
+      const group = text(row?.category, definition.group);
       return {
         ...definition,
-        source: 'cpfcnpj',
-        endpoint: `/${definition.packageId}`,
-        costCents: Math.max(0, Number.parseInt(String(row?.cost_cents ?? 0), 10) || 0),
+        label: text(row?.label, definition.label),
+        source: definition.provider,
+        group,
+        groupOrder: GROUP_ORDERS.get(group) ?? definition.groupOrder,
+        menuOrder: Number(row?.menu_order ?? definition.menuOrder),
+        costCents: Math.max(0, Number.parseInt(String(row?.cost_cents ?? definition.defaultCostCents), 10) || 0),
+        marginPercent: Number(row?.margin_percent ?? definition.defaultMarginPercent),
       };
-    });
+    })
+    .sort((left, right) => left.groupOrder - right.groupOrder || left.menuOrder - right.menuOrder);
+}
+
+export async function availableModuleDefinitions(store: Store): Promise<PublicQueryDefinition[]> {
+  const rows = await store.select('api_modules', { limit: 500 });
+  const configured = new Set(rows.map((row) => String(row.module_key)));
+  return PUBLIC_QUERY_DEFINITIONS.filter((definition) => !configured.has(definition.moduleKey));
 }

@@ -9,6 +9,15 @@ import { supabase } from '../lib/supabase';
 import type { ApiModule, User, WalletTransaction } from '../types';
 
 type ModuleForm = CrudValues & { id: string; isNew?: boolean };
+type AvailableModule = {
+  moduleKey: string;
+  label: string;
+  provider: 'cpfcnpj' | 'apibrasil';
+  group: string;
+  menuOrder: number;
+  defaultCostCents: number;
+  defaultMarginPercent: number;
+};
 
 const publicModuleLabels: Record<string, string> = {
   'cpf-lookalike': 'CPF - Consulta básica',
@@ -21,6 +30,27 @@ const publicModuleLabels: Record<string, string> = {
   'leilao-plus': 'Veículo - Histórico de leilão',
   'protestos-cartorio-nacional': 'CPF/CNPJ - Protestos em cartório',
   'credito-completo-pf-cadastro-positivo': 'CPF - Crédito e Cadastro Positivo',
+  'dados-busca-telefone': 'Telefone - Busca cadastral',
+  'multas-renainf': 'Veículo - Multas RENAINF',
+  'restricoes-veiculares': 'Veículo - Restrições veiculares',
+  'documento-crlv-ba': 'Veículo - CRLV da Bahia em PDF',
+  'cadin-estadual': 'CADIN Estadual de Inadimplentes',
+  'trf-certidao': 'Certidão da Justiça Federal (TRF)',
+  'trt-consulta': 'Certidão de Ações Trabalhistas (TRT)',
+  'pf-antecedentes': 'Certidão de Antecedentes da Polícia Federal',
+  'tse-crimes-eleitorais': 'Certidão de Crimes Eleitorais',
+  'tse-quitacao-eleitoral': 'Certidão de Quitação Eleitoral',
+  'tj-certidao': 'Certidão dos Tribunais de Justiça',
+  'certidao-negativa-de-debitos': 'Certidão Estadual PF',
+  'certidao-negativa-de-debitos-pj': 'Certidão Estadual PJ',
+  'certidao-negativa-cnj': 'Certidão Negativa CNJ PF',
+  'stm-certidao': 'Certidão Negativa da Justiça Militar da União',
+  'cnd-municipal': 'Certidão Negativa de Débitos Municipais',
+  'mpf-certidao': 'Certidão Negativa do Ministério Público Federal',
+  'ccd-pf': 'Certidão Conjunta de Débitos Federais (PF)',
+  'ccd-pj': 'Certidão Conjunta de Débitos PJ',
+  'bolsa-familia-nis': 'Parcelas do Bolsa Família por NIS',
+  bpc: 'Parcelas do BPC - Benefício Assistencial',
 };
 
 const publicModuleKeys = new Set(Object.keys(publicModuleLabels));
@@ -29,9 +59,27 @@ function isPublicModuleKey(moduleKey: string | undefined): boolean {
   return Boolean(moduleKey && publicModuleKeys.has(moduleKey));
 }
 
-function moduleFields(isNew: boolean): CrudField[] {
+function moduleFields(isNew: boolean, available: AvailableModule[], categories: string[]): CrudField[] {
   return [
-    ...(isNew ? [{ name: 'module_key', label: 'Chave do módulo (ex.: cpf-score)' }] : []),
+    ...(isNew ? [{
+      name: 'module_key',
+      label: 'Módulo disponível',
+      type: 'select' as const,
+      required: true,
+      options: available.map((module) => ({
+        value: module.moduleKey,
+        label: `${module.label} · ${module.provider === 'apibrasil' ? 'APIBrasil' : 'CPF.CNPJ'}`,
+      })),
+    }] : []),
+    { name: 'label', label: 'Nome apresentado no menu', required: true },
+    {
+      name: 'category',
+      label: 'Grupo do menu',
+      type: 'select',
+      required: true,
+      options: categories.map((category) => ({ value: category, label: category })),
+    },
+    { name: 'menu_order', label: 'Ordem no menu', type: 'number', min: 0, step: 1, required: true },
     { name: 'cost_cents', label: 'Custo da API (centavos)', type: 'number', min: 0, step: 1, required: true },
     {
       name: 'margin_percent',
@@ -61,6 +109,7 @@ type UserSummary = Pick<User, 'id' | 'name' | 'email'>;
 
 export function CatalogPage() {
   const [modules, setModules] = useState<ApiModule[]>([]);
+  const [availableModules, setAvailableModules] = useState<AvailableModule[]>([]);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -73,16 +122,18 @@ export function CatalogPage() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const [modulesResult, transactionsResult, usersResult] = await Promise.all([
+    const [modulesResult, transactionsResult, usersResult, availableResult] = await Promise.all([
       supabase.from('api_modules').select('*').order('menu_order', { ascending: true }).limit(200),
       supabase.from('wallet_transactions').select('*').order('created_at', { ascending: false }).limit(100),
       supabase.from('users').select('id,name,email'),
+      invokeAdmin<{ modules: AvailableModule[] }>('module.available', {}),
     ]);
     const failed = modulesResult.error ?? transactionsResult.error ?? usersResult.error;
     if (failed) {
       setError(getErrorMessage(failed));
     } else {
       setModules(((modulesResult.data ?? []) as ApiModule[]).filter((module) => isPublicModuleKey(module.module_key)));
+      setAvailableModules(availableResult.modules);
       setTransactions((transactionsResult.data ?? []) as WalletTransaction[]);
       setUsers((usersResult.data ?? []) as UserSummary[]);
     }
@@ -96,13 +147,16 @@ export function CatalogPage() {
   function startCreate() {
     setError(null);
     setNotice(null);
+    const first = availableModules[0];
     setEditing({
       id: '',
       isNew: true,
-      module_key: '',
-      source: 'cpfcnpj',
-      cost_cents: '',
-      margin_percent: '50',
+      module_key: first?.moduleKey ?? '',
+      label: first?.label ?? '',
+      category: first?.group ?? '',
+      menu_order: first ? String(first.menuOrder) : '100',
+      cost_cents: first ? String(first.defaultCostCents) : '',
+      margin_percent: first ? String(first.defaultMarginPercent) : '25',
       active: true,
     });
   }
@@ -113,6 +167,9 @@ export function CatalogPage() {
     setEditing({
       id: module.module_key,
       isNew: false,
+      label: module.label ?? module.module_key,
+      category: module.category ?? '',
+      menu_order: String(module.menu_order),
       cost_cents: toFormText(module.cost_cents),
       margin_percent: toFormText(module.margin_percent),
       active: toFormBool(module.active),
@@ -120,7 +177,21 @@ export function CatalogPage() {
   }
 
   function setEditField(name: string, value: CrudValue) {
-    setEditing((current) => (current ? { ...current, [name]: value } : current));
+    setEditing((current) => {
+      if (!current) return current;
+      const next = { ...current, [name]: value };
+      if (current.isNew && name === 'module_key') {
+        const selected = availableModules.find((module) => module.moduleKey === String(value));
+        if (selected) {
+          next.label = selected.label;
+          next.category = selected.group;
+          next.menu_order = String(selected.menuOrder);
+          next.cost_cents = String(selected.defaultCostCents);
+          next.margin_percent = String(selected.defaultMarginPercent);
+        }
+      }
+      return next;
+    });
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -143,6 +214,9 @@ export function CatalogPage() {
     setNotice(null);
     const payload = {
       module_key: formText(editing, 'module_key') || editing.id,
+      label: formText(editing, 'label'),
+      category: formText(editing, 'category'),
+      menu_order: formNumber(editing, 'menu_order'),
       cost_cents: costCents,
       margin_percent: marginPercent,
       active: formBool(editing, 'active'),
@@ -190,6 +264,10 @@ export function CatalogPage() {
   }
 
   const userNameById = new Map(users.map((user) => [user.id, user.name || user.email] as const));
+  const categories = [...new Set([
+    ...availableModules.map((module) => module.group),
+    ...modules.map((module) => module.category).filter((category): category is string => Boolean(category)),
+  ])];
 
   const moduleColumns: TableColumn<ApiModule>[] = [
     {
@@ -198,12 +276,15 @@ export function CatalogPage() {
       render: (module) => (
         <div className="min-w-0">
           <div className="break-words font-medium text-white">
-            {isPublicModuleKey(module.module_key) ? publicModuleLabels[module.module_key!] : module.label ?? module.module_key}
+            {module.label || (isPublicModuleKey(module.module_key) ? publicModuleLabels[module.module_key!] : module.module_key)}
           </div>
-          <div className="text-[10px] text-slate-400">Pacote #{module.service_name ?? module.module_key}</div>
+          <div className="text-[10px] text-slate-400">
+            {module.source === 'apibrasil' ? 'APIBrasil' : 'CPF.CNPJ'} · {module.service_name ?? module.module_key}
+          </div>
         </div>
       ),
     },
+    { header: 'Grupo', className: 'w-[13%]', render: (module) => module.category ?? '-' },
     {
       header: 'Custo API',
       className: 'w-[10%] whitespace-nowrap',
@@ -282,7 +363,7 @@ export function CatalogPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Catálogo e carteira</h1>
           <p className="mt-1 text-sm text-slate-400">
-            Pacotes CPF.CNPJ API, custos, margens por módulo e movimentações de créditos. O preço sugerido usa lucro bruto ÷ cobrança e arredonda para centavos.
+            Módulos CPF.CNPJ e APIBrasil, grupos do Telegram, custos, margens individuais e movimentações. O preço sugerido aplica a margem bruta configurada e arredonda para centavos.
           </p>
         </div>
         <div className="flex gap-2">
@@ -325,7 +406,7 @@ export function CatalogPage() {
       {editing && (
         <CrudDialog
           title={editing.isNew ? 'Novo módulo de consulta' : `Editar ${editing.label || editing.id}`}
-          fields={moduleFields(Boolean(editing.isNew))}
+          fields={moduleFields(Boolean(editing.isNew), availableModules, categories)}
           values={editing}
           onChange={setEditField}
           onSubmit={(event) => void handleSubmit(event)}

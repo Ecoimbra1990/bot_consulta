@@ -113,6 +113,7 @@ export interface ApiModule {
   mode: string;
   dataset_key: string | null;
   service_name: string | null;
+  category: string | null;
   active: boolean;
   managed_by: string;
   menu_order: number;

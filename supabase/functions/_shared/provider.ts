@@ -4,8 +4,8 @@ import type { ProviderResult, Row } from './types.ts';
 
 export interface QueryProvider {
   readonly name: string;
-  queryModule(definition: PublicQueryDefinition, document: string): Promise<ProviderResult>;
-  packageBalance(packageId: number): Promise<number>;
+  queryModule(definition: PublicQueryDefinition, inputs: Row | string): Promise<ProviderResult>;
+  packageBalance?(packageId: number): Promise<number>;
 }
 
 function providerError(body: Row, status?: number): string {
@@ -50,10 +50,17 @@ export class CpfCnpjAdapter implements QueryProvider {
     return body;
   }
 
-  async queryModule(definition: PublicQueryDefinition, document: string): Promise<ProviderResult> {
+  async queryModule(definition: PublicQueryDefinition, inputs: Row | string): Promise<ProviderResult> {
     if (!this.token) {
       return this.unavailable('CPF_CNPJ_API_TOKEN não configurado');
     }
+    if (definition.provider !== this.name || definition.packageId === undefined) {
+      return this.unavailable('Módulo incompatível com o provedor CPF.CNPJ');
+    }
+    const inputValues = typeof inputs === 'string'
+      ? { [definition.inputFields[0]?.key ?? definition.keyType]: inputs }
+      : inputs;
+    const document = String(inputValues[definition.inputFields[0]?.key ?? definition.keyType] ?? '');
     const urlPath = `${definition.packageId}/${encodeURIComponent(document)}`;
     try {
       let raw = await this.get(urlPath);
@@ -74,6 +81,7 @@ export class CpfCnpjAdapter implements QueryProvider {
         provider: this.name,
         ok: true,
         normalized: {
+          provider: this.name,
           entity: definition.entity,
           module_key: definition.moduleKey,
           module_label: definition.label,
@@ -97,6 +105,94 @@ export class CpfCnpjAdapter implements QueryProvider {
       throw new Error(`Saldo inválido retornado para o pacote ${packageId}`);
     }
     return balance;
+  }
+
+  private unavailable(message: string): ProviderResult {
+    return { provider: this.name, ok: false, normalized: {}, raw: {}, error: message, cost_cents: 0 };
+  }
+}
+
+function apibrasilError(body: Row, status: number): string {
+  const message = String(body?.message ?? body?.error_message ?? '').trim();
+  if (status === 402) {
+    return 'Saldo insuficiente na APIBrasil. Recarregue o saldo do provedor.';
+  }
+  return message || `APIBrasil HTTP ${status}`;
+}
+
+export class ApiBrasilAdapter implements QueryProvider {
+  readonly name = 'apibrasil';
+
+  async queryModule(definition: PublicQueryDefinition, inputs: Row | string): Promise<ProviderResult> {
+    if (!config.apiBrasil.token) {
+      return this.unavailable('APIBRASIL_TOKEN não configurado');
+    }
+    if (definition.provider !== this.name || !definition.apiType) {
+      return this.unavailable('Módulo incompatível com o provedor APIBrasil');
+    }
+
+    const values = typeof inputs === 'string'
+      ? { [definition.inputFields[0]?.key ?? definition.keyType]: inputs }
+      : inputs;
+    const requestBody: Row = { tipo: definition.apiType };
+    for (const field of definition.inputFields) {
+      const value = values[field.key];
+      if (value === undefined || value === null || value === '') {
+        continue;
+      }
+      if (field.type === 'cpf_cnpj') {
+        requestBody[String(value).length > 11 ? 'cnpj' : 'cpf'] = value;
+      } else {
+        requestBody[field.key] = value;
+      }
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`https://gateway.apibrasil.io/api/v2${definition.endpoint}`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiBrasil.token}`,
+        },
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        return this.unavailable('Tempo limite excedido ao consultar APIBrasil.');
+      }
+      return this.unavailable('Falha de comunicação com APIBrasil.');
+    }
+
+    let body: Row;
+    try {
+      body = await response.json() as Row;
+    } catch {
+      return this.unavailable(`Resposta inválida da APIBrasil (HTTP ${response.status}).`);
+    }
+    if (!response.ok || body.error !== false) {
+      return this.unavailable(apibrasilError(body, response.status));
+    }
+
+    const data = body.data && typeof body.data === 'object'
+      ? ((body.data as Row).dados ?? body.data)
+      : {};
+    return {
+      provider: this.name,
+      ok: true,
+      normalized: {
+        provider: this.name,
+        entity: definition.entity,
+        module_key: definition.moduleKey,
+        module_label: definition.label,
+        data,
+      },
+      raw: body,
+      error: '',
+      cost_cents: 0,
+    };
   }
 
   private unavailable(message: string): ProviderResult {

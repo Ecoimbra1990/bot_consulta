@@ -2,11 +2,12 @@ import { Bot, InlineKeyboard, InputFile, Keyboard, webhookCallback } from 'npm:g
 import type { Context } from 'npm:grammy@^1.38.0';
 import { logAction } from '../_shared/audit.ts';
 import { bootstrap, createPixTopup } from '../_shared/billing.ts';
+import { decryptText, encryptText } from '../_shared/crypto.ts';
 import { config, validateRuntime } from '../_shared/env.ts';
 import { acceptConsent, exportUserData, hasConsent, requestDeletion } from '../_shared/dsr.ts';
-import { activeModules, ASYNC_QUERY_PACKAGE_IDS, publicQueryFor, type ActiveModule } from '../_shared/modules.ts';
+import { activeModules, isAsyncQuery, publicQueryFor, type ActiveModule, type QueryInputField } from '../_shared/modules.ts';
 import { formatMoney, priceTable, resolvePrice, WELCOME_BONUS_CENTS } from '../_shared/pricing.ts';
-import { PermissionError, runQuery } from '../_shared/queries.ts';
+import { PermissionError, runQuery, validateQueryInputField } from '../_shared/queries.ts';
 import { createStore } from '../_shared/store.ts';
 import { findWalletUserByTelegram, resolveOrCreateWalletUser } from '../_shared/telegram-users.ts';
 import type { Row } from '../_shared/types.ts';
@@ -34,13 +35,26 @@ function kbHomeReply(): Keyboard {
 async function kbMain(): Promise<InlineKeyboard> {
   const modules = await activeModules(store);
   const keyboard = new InlineKeyboard();
+  const groups = new Map<number, string>();
   for (const option of modules) {
-    keyboard.text(option.label.slice(0, 55), `module:${option.moduleKey}`).row();
+    groups.set(option.groupOrder, option.group);
+  }
+  for (const [groupOrder, label] of groups) {
+    keyboard.text(label.slice(0, 55), `group:${groupOrder}`).row();
   }
   return keyboard
     .text('Adicionar PIX', 'wallet:add')
     .row()
     .text('Minha conta', 'account');
+}
+
+async function kbGroup(groupOrder: number): Promise<InlineKeyboard> {
+  const modules = (await activeModules(store)).filter((module) => module.groupOrder === groupOrder);
+  const keyboard = new InlineKeyboard();
+  for (const module of modules) {
+    keyboard.text(module.label.slice(0, 55), `module:${module.moduleKey}`).row();
+  }
+  return keyboard.text('Voltar às categorias', 'home');
 }
 
 async function kbPackages(): Promise<InlineKeyboard> {
@@ -55,17 +69,19 @@ async function kbPackages(): Promise<InlineKeyboard> {
   return keyboard.text('Voltar', 'home');
 }
 
-function modulePrompt(module: ActiveModule): string {
-  if (module.entity === 'DOCUMENTO') {
-    return `Informe o CPF ou CNPJ para ${module.label}:`;
+function modulePrompt(module: ActiveModule, fieldIndex = 0): string {
+  const field = module.inputFields[fieldIndex];
+  if (!field) {
+    return `Não há campos de entrada configurados para ${module.label}.`;
   }
-  if (module.entity === 'PF') {
-    return `Informe o CPF para ${module.label}:`;
-  }
-  if (module.entity === 'EMPRESA') {
-    return `Informe o CNPJ para ${module.label}:`;
-  }
-  return `Informe a placa para ${module.label}:`;
+  const optional = field.optional ? ' (opcional; envie - para pular)' : '';
+  const dateHint = field.type === 'date' ? '\nUse o formato DD/MM/AAAA.' : '';
+  const step = module.inputFields.length > 1 ? ` (${fieldIndex + 1}/${module.inputFields.length})` : '';
+  return `${module.label}\nInforme ${field.label}${step}${optional}.${dateHint}`;
+}
+
+function kbCancelModule(): InlineKeyboard {
+  return new InlineKeyboard().text('Cancelar consulta', 'module:cancel');
 }
 
 function kbConsent(): InlineKeyboard {
@@ -863,10 +879,12 @@ function formatProviderData(value: unknown, depth = 0): string[] {
 
 function formatCpfCnpjDetails(row: Row): string {
   const lines = [
-    String(row.module_label ?? `Consulta CPF.CNPJ API (#${row.package_id ?? '?'})`),
+    String(row.module_label ?? (row.provider === 'apibrasil' ? 'Consulta APIBrasil' : `Consulta CPF.CNPJ API (#${row.package_id ?? '?'})`)),
     '',
-    `Documento consultado: ${displayValue(row.document)}`,
   ];
+  if (row.document) {
+    lines.push(`Documento consultado: ${displayValue(row.document)}`);
+  }
   const data = formatProviderData(row.data);
   lines.push('', '── Resultado ──', ...(data.length > 0 ? data : ['Sem dados para exibir.']));
   return lines.join('\n');
@@ -874,7 +892,7 @@ function formatCpfCnpjDetails(row: Row): string {
 
 function formatDetails(payload: unknown): string {
   const row = asRow(payload);
-  if (row.provider === 'cpfcnpj') {
+  if (row.provider === 'cpfcnpj' || row.provider === 'apibrasil') {
     return formatCpfCnpjDetails(row);
   }
   switch (row.entity) {
@@ -936,7 +954,7 @@ async function runAndReply(
     return;
   }
   const definition = publicQueryFor(input.entity, input.keyType, input.mode ?? 'basic', input.moduleKey);
-  if (definition && ASYNC_QUERY_PACKAGE_IDS.has(definition.packageId)) {
+  if (definition && isAsyncQuery(definition)) {
     await ctx.reply(`${definition.label}: consulta recebida. Pode levar alguns minutos; enviarei o resultado neste chat.`);
     const task = executeAndReply(ctx, input).catch(async (error: unknown) => {
       console.error('Falha ao concluir consulta assíncrona', error);
@@ -963,6 +981,7 @@ interface QueryInput {
   keyValue: string;
   mode?: 'basic' | 'full';
   moduleKey?: string;
+  inputs?: Row;
 }
 
 async function executeAndReply(ctx: ReplyContext, input: QueryInput): Promise<void> {
@@ -981,6 +1000,7 @@ async function executeAndReply(ctx: ReplyContext, input: QueryInput): Promise<vo
       keyValue: input.keyValue,
       mode: input.mode ?? 'basic',
       moduleKey: input.moduleKey,
+      inputs: input.inputs,
     });
   } catch (error) {
     if (error instanceof InsufficientBalanceError) {
@@ -1167,6 +1187,31 @@ bot.on('callback_query:data', async (ctx) => {
       }
       return;
     }
+    if (data.startsWith('group:')) {
+      if (ctx.chat?.type !== 'private') {
+        await ctx.reply('Por segurança, consultas só podem ser iniciadas no chat privado do bot.');
+        return;
+      }
+      const access = await ensureAccess(tgUser);
+      if (!access.ok) {
+        await ctx.reply(access.message);
+        return;
+      }
+      const groupOrder = Number(data.slice('group:'.length));
+      const modules = await activeModules(store);
+      const group = modules.find((module) => module.groupOrder === groupOrder);
+      if (!group) {
+        await ctx.reply('Grupo de consultas não encontrado.');
+        return;
+      }
+      await ctx.reply(`Escolha uma consulta em ${group.group}:`, { reply_markup: await kbGroup(groupOrder) });
+      return;
+    }
+    if (data === 'module:cancel') {
+      await clearState(key);
+      await ctx.reply('Consulta cancelada.', { reply_markup: await kbMain() });
+      return;
+    }
     if (data.startsWith('module:')) {
       if (ctx.chat?.type !== 'private') {
         await ctx.reply('Por segurança, consultas só podem ser iniciadas no chat privado do bot.');
@@ -1183,8 +1228,11 @@ bot.on('callback_query:data', async (ctx) => {
         await ctx.reply('Módulo não encontrado ou inativo.');
         return;
       }
-      await writeState(key, tgUser.id, 'module_input', { module_key: moduleKey });
-      await ctx.reply(modulePrompt(module));
+      await writeState(key, tgUser.id, 'module_input', {
+        module_key: moduleKey,
+        inputs_encrypted: await encryptText('{}'),
+      });
+      await ctx.reply(modulePrompt(module), { reply_markup: kbCancelModule() });
       return;
     }
     if (data.startsWith('detail:')) {
@@ -1291,10 +1339,10 @@ bot.on('message:text', async (ctx) => {
   }
 
   if (state === 'module_input') {
-    await clearState(key);
     const moduleKey = String(data.module_key ?? '');
     const module = (await activeModules(store)).find((item) => item.moduleKey === moduleKey);
     if (!module) {
+      await clearState(key);
       await ctx.reply('Módulo não encontrado ou inativo.');
       return;
     }
@@ -1303,44 +1351,64 @@ bot.on('message:text', async (ctx) => {
       await ctx.reply(access.message);
       return;
     }
-    const parts = text.trim().split(/\s+/).filter(Boolean);
-    if (module.entity === 'PF') {
-      const cpf = onlyDigits(text);
-      if (!isValidCpf(cpf)) {
-        await ctx.reply('CPF inválido. Tente novamente.');
-        return;
-      }
-      await runAndReply(ctx, { entity: 'PF', keyType: 'cpf', keyValue: cpf, mode: module.mode, moduleKey });
+    if (module.inputFields.length === 0) {
+      await clearState(key);
+      await ctx.reply('Não há campos de entrada configurados para esta consulta.');
       return;
     }
-    if (module.entity === 'EMPRESA') {
-      const cnpj = onlyDigits(text);
-      if (!isValidCnpj(cnpj)) {
-        await ctx.reply('CNPJ inválido. Tente novamente.');
-        return;
-      }
-      await runAndReply(ctx, { entity: 'EMPRESA', keyType: 'cnpj', keyValue: cnpj, mode: module.mode, moduleKey });
+    const encryptedInputs = String(data.inputs_encrypted ?? '');
+    const decryptedInputs = await decryptText(encryptedInputs);
+    if (!decryptedInputs) {
+      await clearState(key);
+      await ctx.reply('A sessão da consulta expirou. Inicie novamente pelo menu.');
       return;
     }
-    if (module.entity === 'DOCUMENTO') {
-      const document = text.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (!isValidCpf(document) && !isValidCnpj(document)) {
-        await ctx.reply('CPF ou CNPJ inválido. Tente novamente.');
-        return;
-      }
-      await runAndReply(ctx, { entity: 'DOCUMENTO', keyType: 'cpf_cnpj', keyValue: document, mode: module.mode, moduleKey });
+    let inputs: Row;
+    try {
+      inputs = JSON.parse(decryptedInputs) as Row;
+    } catch {
+      await clearState(key);
+      await ctx.reply('Não foi possível recuperar esta consulta. Inicie novamente pelo menu.');
       return;
     }
-    if (module.keyType === 'placa') {
-      const plate = normalizePlate(parts[0] ?? '');
-      if (!isValidPlate(plate)) {
-        await ctx.reply('Placa inválida. Use formato ABC1234 ou ABC1D23.');
-        return;
-      }
-      await runAndReply(ctx, { entity: 'VEICULO', keyType: 'placa', keyValue: plate, mode: module.mode, moduleKey });
+    const nextField = module.inputFields.find((item) => !(item.key in inputs));
+    if (!nextField) {
+      await clearState(key);
+      await ctx.reply('Esta consulta já foi respondida. Inicie novamente pelo menu.');
       return;
     }
-    await ctx.reply('Consulta não disponível.');
+    if (nextField.optional && text.trim() === '-') {
+      inputs[nextField.key] = null;
+    } else {
+      try {
+        inputs[nextField.key] = validateQueryInputField(nextField, text);
+      } catch (error) {
+        await ctx.reply(`${error instanceof Error ? error.message : 'Valor inválido.'} Tente novamente.`, {
+          reply_markup: kbCancelModule(),
+        });
+        return;
+      }
+    }
+    const followingFieldIndex = module.inputFields.findIndex((item) => !(item.key in inputs));
+    if (followingFieldIndex >= 0) {
+      await writeState(key, tgUser.id, 'module_input', {
+        module_key: moduleKey,
+        inputs_encrypted: await encryptText(JSON.stringify(inputs)),
+      });
+      await ctx.reply(modulePrompt(module, followingFieldIndex), { reply_markup: kbCancelModule() });
+      return;
+    }
+    await clearState(key);
+    const primaryField = module.inputFields[0]!;
+    const keyValue = String(inputs[primaryField.key] ?? '');
+    await runAndReply(ctx, {
+      entity: module.entity,
+      keyType: module.keyType,
+      keyValue,
+      inputs,
+      mode: module.mode,
+      moduleKey,
+    });
   }
 
   await clearState(key);

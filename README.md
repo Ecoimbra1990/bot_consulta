@@ -1,6 +1,6 @@
 # Bot Consulta (Supabase + Cloudflare Workers)
 
-Consultas via Telegram usando exclusivamente a **CPF.CNPJ API**, com painel administrativo, pagamentos via Mercado Pago e retenção de dados conforme LGPD.
+Consultas via Telegram usando adapters da **CPF.CNPJ API** e da **APIBrasil**, com painel administrativo, pagamentos via Mercado Pago e retenção de dados conforme LGPD.
 
 ## Arquitetura
 
@@ -13,7 +13,7 @@ Consultas via Telegram usando exclusivamente a **CPF.CNPJ API**, com painel admi
 
 - `supabase/migrations/`: schema, funções, índices, RLS, cron e seed.
 - `supabase/functions/`: Edge Functions em Deno/TypeScript.
-- `supabase/functions/_shared/`: regras de negócio compartilhadas (crypto, billing, queries, DSR e adapter CPF.CNPJ API).
+- `supabase/functions/_shared/`: regras de negócio compartilhadas (crypto, billing, queries, DSR e adapters dos provedores).
 - `web/`: SPA administrativa e `wrangler.jsonc` dos Workers Static Assets.
 - `scripts/migrate/`: migração Firestore → Postgres com re-encriptação Fernet → AES-GCM.
 - `tests/`: testes Vitest das regras portadas.
@@ -41,7 +41,7 @@ Senhas bcrypt não são importáveis: recrie o usuário admin pelo Auth Admin AP
 ### Supabase
 
 1. `supabase link --project-ref SEU_PROJECT_REF` e `supabase db push`.
-2. Configure os segredos com `supabase secrets set NOME=valor` para todas as variáveis de runtime do `.env.example`, incluindo `ALLOWED_ORIGINS` para o domínio do painel.
+2. Configure os segredos com `supabase secrets set NOME=valor` para as variáveis de runtime do `.env.example`, incluindo `CPF_CNPJ_API_TOKEN`, `APIBRASIL_TOKEN` e `ALLOWED_ORIGINS` para o domínio do painel.
 3. Registre `project_url` e `cron_secret_key` no Vault para o pg_cron.
 4. Faça deploy das funções:
    - `supabase functions deploy health`
@@ -72,16 +72,19 @@ Se o projeto for Cloudflare Pages clássico, mantenha apenas build/output (`dist
 
 ## Consultas disponíveis
 
-O bot oferece apenas os pacotes combinados:
+Os módulos são organizados em grupos no Telegram e podem ser ativados, removidos, reagrupados e reprecificados no painel:
 
 - CPF: Lookalike (#21), H — relacionamentos (#14), Programas Sociais (#22), CNS (#24), CNH (#29) e Crédito Completo PF + Cadastro Positivo (#315).
 - CNPJ: C (#10).
 - Placa: Bin Nacional Completa (#503) e Leilão Plus (#513).
 - CPF ou CNPJ: Protestos em Cartório Nacional (#303).
+- APIBrasil: busca cadastral por telefone; multas RENAINF, restrições e CRLV BA; CADIN Estadual; certidões TRF, TRT, Polícia Federal, TSE, TJ, estaduais, CNJ, STM, municipais, MPF e certidões conjuntas PF/PJ; parcelas do Bolsa Família por NIS e BPC.
 
-O adapter usa `GET https://api.cpfcnpj.com.br/{token}/{pacote}/{documento}`; a autenticação é o token no caminho da URL, que deve ser mantido secreto e está vinculado ao IP de saída do servidor. Configure `CPF_CNPJ_API_TOKEN` e permita o IP de saída no painel do provedor. CNPJ alfanumérico é enviado em maiúsculas e sem pontuação.
+O adapter CPF.CNPJ usa `GET https://api.cpfcnpj.com.br/{token}/{pacote}/{documento}`; o token no caminho da URL deve permanecer secreto e está vinculado ao IP de saída do servidor. Configure `CPF_CNPJ_API_TOKEN` e permita o IP de saída no painel do provedor. CNPJ alfanumérico é enviado em maiúsculas e sem pontuação.
 
-Os pacotes 303, 315, 503 e 513 são assíncronos. O webhook confirma o recebimento imediatamente, continua o processamento em background e envia o resultado no chat privado; o bot repete a mesma consulta após 60 segundos, conforme a documentação do provedor. A ação “Sincronizar catálogo” atualiza os saldos dos pacotes pela rota `/saldo/{pacote}`. No painel, cada módulo permite configurar o custo da API e sua margem bruta individual; o preço de cobrança sugerido é calculado como custo dividido por (1 − margem) e arredondado para centavos.
+O adapter APIBrasil usa `POST https://gateway.apibrasil.io/api/v2` com `Authorization: Bearer ...`; configure `APIBRASIL_TOKEN` como segredo do backend. O painel não aceita URLs ou credenciais arbitrárias: novos tipos de provedor exigem um adapter suportado no código. Os custos iniciais dos módulos APIBrasil seguem os valores publicados pelo provedor e usam margem bruta padrão de 25%, editável por módulo; cobrança sugerida = custo ÷ (1 − margem), arredondada para centavos.
+
+O Telegram coleta os campos de cada consulta em etapas, valida-os e armazena temporariamente o estado da coleta criptografado. Consultas com dados pessoais só podem ser iniciadas no chat privado. Erros HTTP e erros de negócio APIBrasil (inclusive erro informado no corpo com HTTP 200) não são tratados como sucesso; falhas na consulta estornam o valor reservado. A ação “Sincronizar catálogo” atualiza somente os saldos de pacotes CPF.CNPJ pela rota `/saldo/{pacote}`.
 
 ## LGPD
 

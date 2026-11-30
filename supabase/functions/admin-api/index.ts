@@ -3,7 +3,7 @@ import { activateManualSubscription } from '../_shared/billing.ts';
 import { logAction } from '../_shared/audit.ts';
 import { syncApiCatalog } from '../_shared/catalog.ts';
 import { resolveDeletion } from '../_shared/dsr.ts';
-import { normalizeModuleInput } from '../_shared/modules.ts';
+import { availableModuleDefinitions, normalizeModuleInput } from '../_shared/modules.ts';
 import { updateRuntimeSettings } from '../_shared/settings.ts';
 import { createStore } from '../_shared/store.ts';
 import { linkTelegramAccount } from '../_shared/telegram-users.ts';
@@ -98,7 +98,7 @@ const CRUD_SPECS: Record<string, CrudSpec> = {
   subscriptions: { columns: ['user_id', 'plan_id', 'status', 'starts_at', 'ends_at', 'external_ref', 'payment_id'], label: 'subscription' },
   payments: { columns: ['user_id', 'plan_id', 'subscription_id', 'amount_cents', 'credit_cents', 'kind', 'telegram_chat_id', 'status', 'external_id', 'external_reference', 'checkout_url', 'error'], label: 'payment' },
   queries: { columns: ['entity', 'key_type', 'key_masked', 'status', 'cost_cents', 'charged_cents', 'module_key', 'error'], label: 'query' },
-  api_modules: { columns: ['module_key', 'label', 'endpoint', 'cost_cents', 'margin_percent', 'balance_cents', 'provider_balance', 'source', 'entity', 'key_type', 'mode', 'dataset_key', 'service_name', 'active', 'managed_by', 'menu_order'], label: 'api_module' },
+  api_modules: { columns: ['module_key', 'label', 'endpoint', 'cost_cents', 'margin_percent', 'balance_cents', 'provider_balance', 'source', 'entity', 'key_type', 'mode', 'dataset_key', 'service_name', 'category', 'active', 'managed_by', 'menu_order'], label: 'api_module' },
   user_telegram_accounts: { columns: ['telegram_id', 'user_id', 'username'], label: 'telegram_link' },
   dsr_requests: { columns: ['status'], label: 'dsr_request' },
 };
@@ -109,7 +109,7 @@ const TIMESTAMP_COLUMNS = new Set(['starts_at', 'ends_at']);
 const ENUM_VALUES: Record<string, string[]> = {
   role: ['admin', 'user'],
   kind: ['package', 'legacy', 'pix', 'credit', 'bonus', 'manual'],
-  entity: ['PF', 'EMPRESA', 'TELEFONE', 'VEICULO', 'VEICULO_FROTA'],
+  entity: ['PF', 'EMPRESA', 'TELEFONE', 'VEICULO', 'VEICULO_FROTA', 'DOCUMENTO', 'NIS'],
 };
 
 const STATUS_BY_TABLE: Record<string, string[]> = {
@@ -451,6 +451,9 @@ const handlers: Record<string, Handler> = {
     });
     return created;
   },
+  'module.available': async (context) => ({
+    modules: await availableModuleDefinitions(context.store),
+  }),
   'module.update': async (context) => {
     const moduleKey = String(context.payload.module_key ?? context.payload.moduleKey ?? context.payload.id ?? '');
     const current = await context.store.selectById('api_modules', moduleKey, 'module_key');

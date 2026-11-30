@@ -52,6 +52,9 @@ export const config = {
   cpfCnpj: {
     token: env('CPF_CNPJ_API_TOKEN'),
   },
+  apiBrasil: {
+    token: env('APIBRASIL_TOKEN'),
+  },
 };
 
 export function validateRuntime(): void {

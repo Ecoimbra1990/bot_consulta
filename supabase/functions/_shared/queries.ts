@@ -3,8 +3,8 @@ import * as validators from './validators.ts';
 import { onlyDigits } from './validators.ts';
 import { maskValue } from './masking.ts';
 import { checkRateLimit } from './rate-limit.ts';
-import { publicQueryFor } from './modules.ts';
-import { CpfCnpjAdapter, type QueryProvider } from './provider.ts';
+import { publicQueryFor, type QueryInputField } from './modules.ts';
+import { ApiBrasilAdapter, CpfCnpjAdapter, type QueryProvider } from './provider.ts';
 import { assertSafeMargin, resolvePrice, type QueryMode } from './pricing.ts';
 import { getRuntimeSettings } from './settings.ts';
 import type { ProviderResult, Row, Store } from './types.ts';
@@ -18,7 +18,7 @@ function validate(entityInput: string, keyTypeInput: string, keyValueInput: stri
   const entity = String(entityInput || '').toUpperCase();
   const keyType = String(keyTypeInput || '').toLowerCase();
   let keyValue = String(keyValueInput || '').trim();
-  const { isValidCpf, isValidCnpj, isValidPlate, isValidRenavam, normalizeCnpj, normalizePlate } = validators;
+  const { isValidCpf, isValidCnpj, isValidPlate, isValidRenavam, isValidPhone, normalizeCnpj, normalizePhone, normalizePlate } = validators;
 
   if (entity === 'PF') {
     if (keyType !== 'cpf' || !isValidCpf(keyValue)) {
@@ -65,15 +65,113 @@ function validate(entityInput: string, keyTypeInput: string, keyValueInput: stri
     }
     throw new Error('Tipo de consulta veicular inválido');
   }
+  if (entity === 'TELEFONE' && keyType === 'telefone') {
+    keyValue = normalizePhone(keyValue);
+    if (!isValidPhone(keyValue)) {
+      throw new Error('Telefone inválido. Informe DDD e número.');
+    }
+    return { entity, keyType, keyValue };
+  }
+  if (entity === 'NIS' && keyType === 'nis') {
+    keyValue = onlyDigits(keyValue);
+    if (keyValue.length !== 11) {
+      throw new Error('NIS inválido. Informe os 11 dígitos.');
+    }
+    return { entity, keyType, keyValue };
+  }
   throw new Error('Entidade inválida');
+}
+
+export function validateQueryInputField(field: QueryInputField, value: unknown): string {
+  const raw = String(value ?? '').trim();
+  const digits = onlyDigits(raw);
+  switch (field.type) {
+    case 'cpf':
+      if (!validators.isValidCpf(digits)) throw new Error('CPF inválido');
+      return digits;
+    case 'cnpj':
+      if (!validators.isValidCnpj(raw)) throw new Error('CNPJ inválido');
+      return validators.normalizeCnpj(raw);
+    case 'cpf_cnpj': {
+      if (validators.isValidCpf(digits)) return digits;
+      const normalizedCnpj = validators.normalizeCnpj(raw);
+      if (validators.isValidCnpj(normalizedCnpj)) return normalizedCnpj;
+      throw new Error('Informe um CPF ou CNPJ válido');
+    }
+    case 'plate': {
+      const normalized = validators.normalizePlate(raw);
+      if (!validators.isValidPlate(normalized)) throw new Error('Placa inválida. Use ABC1234 ou ABC1D23.');
+      return normalized;
+    }
+    case 'renavam':
+      if (!validators.isValidRenavam(digits)) throw new Error('RENAVAM inválido');
+      return digits;
+    case 'phone': {
+      const normalized = validators.normalizePhone(raw);
+      if (!validators.isValidPhone(normalized)) throw new Error('Telefone inválido. Informe DDD e número.');
+      return normalized;
+    }
+    case 'nis':
+      if (digits.length !== 11) throw new Error('NIS inválido. Informe os 11 dígitos.');
+      return digits;
+    case 'uf': {
+      const normalized = raw.toLocaleUpperCase('pt-BR');
+      if (!/^[A-Z]{2}$/.test(normalized)) throw new Error('Informe a sigla de UF com duas letras.');
+      return normalized;
+    }
+    case 'date': {
+      const date = raw.replace(/[.-]/g, '/');
+      const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date);
+      if (match) {
+        const [, day, month, year] = match;
+        const parsed = new Date(Number(year), Number(month) - 1, Number(day));
+        if (parsed.getFullYear() === Number(year) && parsed.getMonth() === Number(month) - 1 && parsed.getDate() === Number(day)) {
+          return `${day}/${month}/${year}`;
+        }
+      }
+      const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+      if (isoMatch) {
+        const [, year, month, day] = isoMatch;
+        const parsed = new Date(Number(year), Number(month) - 1, Number(day));
+        if (parsed.getFullYear() === Number(year) && parsed.getMonth() === Number(month) - 1 && parsed.getDate() === Number(day)) {
+          return `${day}/${month}/${year}`;
+        }
+      }
+      throw new Error('Data inválida. Use DD/MM/AAAA.');
+    }
+    case 'text':
+      if (!raw || raw.length > 120 || /[\u0000-\u001f]/.test(raw)) {
+        throw new Error(`Informe ${field.label.toLocaleLowerCase('pt-BR')} (até 120 caracteres).`);
+      }
+      return raw;
+  }
+}
+
+function validateModuleInputs(definition: NonNullable<ReturnType<typeof publicQueryFor>>, values: Row): Row {
+  const normalized: Row = {};
+  for (const field of definition.inputFields) {
+    const raw = values[field.key];
+    if ((raw === undefined || raw === null || raw === '') && field.optional) {
+      continue;
+    }
+    if (raw === undefined || raw === null || raw === '') {
+      throw new Error(`${field.label} é obrigatório`);
+    }
+    normalized[field.key] = validateQueryInputField(field, raw);
+  }
+  return normalized;
 }
 
 async function callProvider(
   provider: QueryProvider,
   definition: NonNullable<ReturnType<typeof publicQueryFor>>,
-  keyValue: string,
+  inputs: Row,
 ): Promise<ProviderResult> {
-  return provider.queryModule(definition, keyValue);
+  if (provider.name === 'cpfcnpj') {
+    const primaryField = definition.inputFields[0];
+    return provider.queryModule(definition, primaryField ? String(inputs[primaryField.key] ?? '') : '');
+  }
+  return provider.queryModule(definition, inputs);
 }
 
 export interface RunQueryInput {
@@ -83,6 +181,7 @@ export interface RunQueryInput {
   keyValue: string;
   mode?: QueryMode;
   moduleKey?: string;
+  inputs?: Row;
   provider?: QueryProvider;
 }
 
@@ -92,11 +191,21 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
     throw new Error('Consulta não disponível');
   }
   const mode = publicQuery.mode;
-  const { entity, keyType, keyValue } = validate(input.entity, input.keyType, input.keyValue);
+  const validated = validate(input.entity, input.keyType, input.keyValue);
+  const rawInputs = { ...(input.inputs ?? {}) };
+  const primaryField = publicQuery.inputFields[0];
+  if (primaryField && rawInputs[primaryField.key] === undefined) {
+    rawInputs[primaryField.key] = validated.keyValue;
+  }
+  const canonicalInputs = validateModuleInputs(publicQuery, rawInputs);
+  const keyValue = String(canonicalInputs[primaryField?.key ?? ''] ?? validated.keyValue);
+  const { entity, keyType } = validated;
   if (!(await checkRateLimit(store, 'query', input.userId))) {
     throw new PermissionError('Limite de consultas por minuto excedido');
   }
-  const keyHash = await sha256Hex(`${input.userId}:${entity}:${keyType}:${mode}:${input.moduleKey ?? ''}:${keyValue}`);
+  const cacheModuleKey = publicQuery.provider === 'apibrasil' ? publicQuery.moduleKey : input.moduleKey ?? '';
+  const inputHash = publicQuery.provider === 'apibrasil' ? `:${JSON.stringify(canonicalInputs)}` : '';
+  const keyHash = await sha256Hex(`${input.userId}:${entity}:${keyType}:${mode}:${cacheModuleKey}:${keyValue}${inputHash}`);
   const now = new Date().toISOString();
   const cached = await store.selectById('query_cache', keyHash, 'key_hash');
   if (cached && !cached.is_mock && cached.expires_at && new Date(cached.expires_at).getTime() > Date.now()) {
@@ -182,8 +291,8 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
 
   let result: ProviderResult;
   try {
-    const provider = input.provider ?? new CpfCnpjAdapter();
-    result = await callProvider(provider, publicQuery, keyValue);
+    const provider = input.provider ?? (publicQuery.provider === 'apibrasil' ? new ApiBrasilAdapter() : new CpfCnpjAdapter());
+    result = await callProvider(provider, publicQuery, canonicalInputs);
   } catch (error) {
     return refund(error instanceof Error ? error.message : 'Falha de comunicação com o provedor');
   }

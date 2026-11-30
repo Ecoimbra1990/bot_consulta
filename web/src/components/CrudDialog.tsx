@@ -53,6 +53,7 @@ export function CrudDialog({ title, fields, values, onChange, onSubmit, onClose,
                       id={`crud-${field.name}`}
                       className={inputClass}
                       value={toValue(values[field.name])}
+                      required={field.required}
                       onChange={(event) => onChange(field.name, event.target.value)}
                     >
                       {(field.options ?? []).map((option) => (

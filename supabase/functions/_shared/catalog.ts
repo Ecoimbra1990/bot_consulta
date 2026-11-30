@@ -1,5 +1,5 @@
 import { config } from './env.ts';
-import { PUBLIC_QUERY_DEFINITIONS } from './modules.ts';
+import { CPF_CNPJ_QUERY_DEFINITIONS } from './modules.ts';
 import { CpfCnpjAdapter } from './provider.ts';
 import type { Store } from './types.ts';
 
@@ -23,14 +23,14 @@ export async function syncApiCatalog(store: Store): Promise<CatalogSyncResult> {
   const alerts: string[] = [];
   let skipped = 0;
 
-  for (const definition of PUBLIC_QUERY_DEFINITIONS) {
+  for (const definition of CPF_CNPJ_QUERY_DEFINITIONS) {
     if (!rows.has(definition.moduleKey)) {
       skipped += 1;
       alerts.push(`Módulo ${definition.moduleKey} não existe no catálogo local`);
       continue;
     }
     try {
-      const balance = await provider.packageBalance(definition.packageId);
+      const balance = await provider.packageBalance(definition.packageId!);
       balances[String(definition.packageId)] = balance;
       await store.update('api_modules', definition.moduleKey, {
         provider_balance: balance,
@@ -43,7 +43,7 @@ export async function syncApiCatalog(store: Store): Promise<CatalogSyncResult> {
   }
 
   return {
-    modules: PUBLIC_QUERY_DEFINITIONS.length - skipped,
+    modules: CPF_CNPJ_QUERY_DEFINITIONS.length - skipped,
     skipped,
     balances,
     alerts,

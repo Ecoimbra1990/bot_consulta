@@ -31,7 +31,7 @@ const MODULE_FALLBACK_PRICES: Record<string, number> = {
   'credito-completo-pf-cadastro-positivo': 1990,
 };
 
-export type QueryProviderName = 'cpfcnpj';
+export type QueryProviderName = 'cpfcnpj' | 'apibrasil';
 
 export interface ResolvedPrice {
   moduleKey: string;
@@ -62,9 +62,9 @@ export async function resolvePrice(
   }
   const canonicalKey = publicQuery.moduleKey;
   const queryMode = publicQuery.mode;
-  const endpoint = `/${publicQuery.packageId}`;
-  const provider: QueryProviderName = 'cpfcnpj';
-  const serviceName = String(publicQuery.packageId);
+  const endpoint = publicQuery.endpoint;
+  const provider: QueryProviderName = publicQuery.provider;
+  const serviceName = publicQuery.serviceName;
   const datasetKey = '';
   const rows = await store.select('api_modules', { limit: 500 });
   const completeRows = rows.filter(isCompleteModule);
@@ -76,10 +76,11 @@ export async function resolvePrice(
     throw new Error(`Módulo ${canonicalKey} não está ativo`);
   }
   const moduleKey = canonicalKey;
-  const costCents = Math.max(0, Number.parseInt(String(row?.cost_cents ?? 0), 10) || 0);
+  const defaultProviderCost = provider === 'apibrasil' ? publicQuery.defaultCostCents : 0;
+  const costCents = Math.max(0, Number.parseInt(String(row?.cost_cents ?? defaultProviderCost), 10) || 0);
 
   if (costCents > 0) {
-    const marginPercent = Number(row?.margin_percent ?? 50);
+    const marginPercent = Number(row?.margin_percent ?? publicQuery.defaultMarginPercent);
     if (!Number.isFinite(marginPercent) || marginPercent <= 0 || marginPercent >= 100) {
       throw new Error(`Margem de lucro inválida para o módulo ${moduleKey}`);
     }
