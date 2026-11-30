@@ -134,10 +134,7 @@ export function validateRuntime(profile: RuntimeProfile = 'full'): void {
       missing.push('MERCADOPAGO_NOTIFICATION_URL HTTPS');
     }
   } else if (profile === 'admin') {
-    missing.push(
-      !(env('SUPABASE_ANON_KEY') || env('SUPABASE_PUBLISHABLE_KEY')) ? 'SUPABASE_ANON_KEY' : '',
-      !env('ADMIN_EMAIL') ? 'ADMIN_EMAIL' : '',
-    );
+    missing.push(!(env('SUPABASE_ANON_KEY') || env('SUPABASE_PUBLISHABLE_KEY')) ? 'SUPABASE_ANON_KEY' : '');
   } else {
     missing.push(
       !config.telegram.token ? 'TELEGRAM_BOT_TOKEN' : '',

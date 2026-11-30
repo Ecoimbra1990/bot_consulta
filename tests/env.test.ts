@@ -39,13 +39,12 @@ describe('configuração de runtime', () => {
     expect(() => validateRuntime()).toThrow(/APIBRASIL_TOKEN/);
   });
 
-  it('valida o painel sem exigir segredos dos provedores usados pelo bot', () => {
+  it('valida o painel sem exigir segredos do bootstrap ou dos provedores', () => {
     config.appEnv = 'production';
     config.isProduction = true;
     config.supabaseUrl = 'https://project.supabase.co';
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-key');
     vi.stubEnv('SUPABASE_ANON_KEY', 'anon-key');
-    vi.stubEnv('ADMIN_EMAIL', 'admin@example.com');
 
     expect(() => validateRuntime('admin')).not.toThrow();
   });
