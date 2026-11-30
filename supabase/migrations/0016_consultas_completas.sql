@@ -4,8 +4,9 @@ update public.api_modules
  where module_key not in ('pf-cpf', 'cnpj', 'placa-completa', 'telefone');
 
 update public.api_modules
-   set entity = 'PF',
-       key_type = 'cpf',
+    set label = 'Pessoa física (completa)',
+        entity = 'PF',
+        key_type = 'cpf',
        mode = 'full',
        source = 'apibrasil',
        endpoint = '/consulta/cpf/credits',
@@ -19,8 +20,9 @@ update public.api_modules
  where module_key = 'pf-cpf';
 
 update public.api_modules
-   set entity = 'EMPRESA',
-       key_type = 'cnpj',
+    set label = 'Pessoa jurídica (completa)',
+        entity = 'EMPRESA',
+        key_type = 'cnpj',
        mode = 'full',
        source = 'verifica-online',
        endpoint = '/datasets/cnpj_dados_basicos/queries',
@@ -34,8 +36,9 @@ update public.api_modules
  where module_key = 'cnpj';
 
 update public.api_modules
-   set entity = 'VEICULO',
-       key_type = 'placa',
+    set label = 'Veículos (completo)',
+        entity = 'VEICULO',
+        key_type = 'placa',
        mode = 'full',
        source = 'verifica-online',
        endpoint = '/datasets/veicular_completa/queries',
@@ -49,8 +52,9 @@ update public.api_modules
  where module_key = 'placa-completa';
 
 update public.api_modules
-   set entity = 'TELEFONE',
-       key_type = 'telefone',
+    set label = 'Consultar telefone (proprietário)',
+        entity = 'TELEFONE',
+        key_type = 'telefone',
        mode = 'full',
        source = 'apibrasil',
        endpoint = '/consulta/cpf-cnpj-pelo-telefone/credits',
