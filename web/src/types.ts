@@ -65,7 +65,7 @@ export interface Payment {
 
 export interface Query {
   id: string;
-  user_id: string;
+  user_id: string | null;
   entity: string;
   key_type: string;
   key_hash: string | null;

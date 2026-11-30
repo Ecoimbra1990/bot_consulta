@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CrudDialog } from '../components/CrudDialog';
+import { QueryTableFilters } from '../components/QueryTableFilters';
 import { RowActions } from '../components/RowActions';
 import { Table, type TableColumn } from '../components/Table';
 import { getErrorMessage, invokeAdmin } from '../lib/api';
 import { formNumber, formText, toFormText, type CrudValue, type CrudValues } from '../lib/crud';
 import { formatCurrency, formatDateTime } from '../lib/format';
 import { formatProviderName, formatQueryEntity, formatQueryKeyType, formatQueryStatus } from '../lib/admin-labels';
+import { filterQueries, type QueryTableFilterValues } from '../lib/query-filters';
 import { queryFields } from '../lib/query-fields';
 import { supabase } from '../lib/supabase';
 import type { Query } from '../types';
@@ -27,6 +29,7 @@ const initialStats: Stats = {
 export function DashboardPage() {
   const [stats, setStats] = useState<Stats>(initialStats);
   const [queries, setQueries] = useState<Query[]>([]);
+  const [filters, setFilters] = useState<QueryTableFilterValues>({ search: '', status: '', entity: '' });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<(CrudValues & { id: string }) | null>(null);
@@ -160,6 +163,7 @@ export function DashboardPage() {
       ),
     },
   ];
+  const filteredQueries = filterQueries(queries, filters);
 
   const cards = [
     { label: 'Usuários', value: stats.users },
@@ -191,12 +195,18 @@ export function DashboardPage() {
         {loading ? (
           <p className="text-sm text-slate-400">Carregando consultas...</p>
         ) : (
-          <Table
-            columns={columns}
-            rows={queries}
-            rowKey={(query) => query.id}
-            empty="Nenhuma consulta realizada até o momento."
-          />
+          <>
+            <QueryTableFilters queries={queries} values={filters} onChange={setFilters} />
+            <p className="text-sm text-slate-400">
+              Exibindo {filteredQueries.length} de {queries.length} consultas recentes.
+            </p>
+            <Table
+              columns={columns}
+              rows={filteredQueries}
+              rowKey={(query) => query.id}
+              empty={queries.length ? 'Nenhuma consulta corresponde aos filtros.' : 'Nenhuma consulta realizada até o momento.'}
+            />
+          </>
         )}
       </section>
 

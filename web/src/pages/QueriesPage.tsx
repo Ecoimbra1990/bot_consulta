@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CrudDialog } from '../components/CrudDialog';
+import { QueryTableFilters } from '../components/QueryTableFilters';
 import { RowActions } from '../components/RowActions';
 import { Table, type TableColumn } from '../components/Table';
 import { getErrorMessage, invokeAdmin } from '../lib/api';
 import { formNumber, formText, toFormText, type CrudValue, type CrudValues } from '../lib/crud';
 import { formatCurrency, formatDateTime } from '../lib/format';
 import { formatProviderName, formatQueryEntity, formatQueryKeyType, formatQueryStatus } from '../lib/admin-labels';
+import { filterQueries, type QueryTableFilterValues } from '../lib/query-filters';
 import { queryFields } from '../lib/query-fields';
 import { supabase } from '../lib/supabase';
 import type { Query } from '../types';
 
+type UserSummary = { id: string; name: string | null; email: string | null };
+
 export function QueriesPage() {
   const [queries, setQueries] = useState<Query[]>([]);
+  const [users, setUsers] = useState<UserSummary[]>([]);
+  const [filters, setFilters] = useState<QueryTableFilterValues>({ search: '', status: '', entity: '' });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<(CrudValues & { id: string }) | null>(null);
@@ -23,16 +29,17 @@ export function QueriesPage() {
     setError(null);
 
     try {
-      const { data, error: loadError } = await supabase
-        .from('queries')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(200);
+      const [queriesResult, usersResult] = await Promise.all([
+        supabase.from('queries').select('*').order('created_at', { ascending: false }).limit(200),
+        supabase.from('users').select('id,name,email'),
+      ]);
 
-      if (loadError) {
-        setError(getErrorMessage(loadError));
+      const failed = queriesResult.error ?? usersResult.error;
+      if (failed) {
+        setError(getErrorMessage(failed));
       } else {
-        setQueries((data ?? []) as Query[]);
+        setQueries((queriesResult.data ?? []) as Query[]);
+        setUsers((usersResult.data ?? []) as UserSummary[]);
       }
     } catch (loadError) {
       setError(getErrorMessage(loadError));
@@ -44,6 +51,12 @@ export function QueriesPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const emailById = new Map(users.map((user) => [user.id, user.email] as const));
+  const nameById = new Map(users.map((user) => [user.id, user.name] as const));
+  const filteredQueries = filterQueries(queries, filters, (query) => (
+    query.user_id ? [nameById.get(query.user_id), emailById.get(query.user_id)] : []
+  ));
 
   function startEdit(query: Query) {
     setError(null);
@@ -118,6 +131,21 @@ export function QueriesPage() {
       header: 'ID',
       render: (query) => <span className="font-mono text-xs text-slate-400">{query.id.slice(0, 8)}</span>,
     },
+    {
+      header: 'Usuário',
+      render: (query) => (
+        <div>
+          <div className="font-medium text-white">
+            {query.user_id
+              ? nameById.get(query.user_id) ?? query.user_id.slice(0, 8)
+              : 'Conta removida'}
+          </div>
+          <div className="text-xs text-slate-400">
+            {query.user_id ? emailById.get(query.user_id) ?? '-' : '-'}
+          </div>
+        </div>
+      ),
+    },
     { header: 'Entidade', render: (query) => formatQueryEntity(query.entity) },
     { header: 'Chave', render: (query) => <span className="font-mono">{query.key_masked}</span> },
     { header: 'Tipo', render: (query) => formatQueryKeyType(query.key_type) },
@@ -167,7 +195,18 @@ export function QueriesPage() {
       {loading ? (
         <p className="text-sm text-slate-400">Carregando...</p>
       ) : (
-        <Table columns={columns} rows={queries} rowKey={(query) => query.id} empty="Nenhuma consulta encontrada." />
+        <>
+          <QueryTableFilters queries={queries} values={filters} onChange={setFilters} />
+          <p className="text-sm text-slate-400">
+            Exibindo {filteredQueries.length} de {queries.length} consultas carregadas (máximo de 200).
+          </p>
+          <Table
+            columns={columns}
+            rows={filteredQueries}
+            rowKey={(query) => query.id}
+            empty={queries.length ? 'Nenhuma consulta corresponde aos filtros.' : 'Nenhuma consulta encontrada.'}
+          />
+        </>
       )}
 
       {editing && (
