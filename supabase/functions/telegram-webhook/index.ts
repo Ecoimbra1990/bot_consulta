@@ -6,7 +6,7 @@ import { decryptText, encryptText } from '../_shared/crypto.ts';
 import { config, validateRuntime } from '../_shared/env.ts';
 import { acceptConsent, exportUserData, hasConsent, requestDeletion } from '../_shared/dsr.ts';
 import { activeModules, isAsyncQuery, publicQueryFor, type ActiveModule } from '../_shared/modules.ts';
-import { formatMoney, priceTable, resolvePrice, WELCOME_BONUS_CENTS } from '../_shared/pricing.ts';
+import { formatMoney, packagePaymentSummary, priceTable, resolvePrice, WELCOME_BONUS_CENTS } from '../_shared/pricing.ts';
 import { PermissionError, runQuery, validateQueryInputField } from '../_shared/queries.ts';
 import { createStore } from '../_shared/store.ts';
 import { findWalletUserByTelegram, resolveOrCreateWalletUser } from '../_shared/telegram-users.ts';
@@ -62,7 +62,10 @@ async function kbPackages(): Promise<InlineKeyboard> {
   const keyboard = new InlineKeyboard();
   for (const plan of plans.filter((item) => String(item.kind ?? 'package') !== 'legacy')) {
     keyboard.text(
-      `${plan.name ?? 'Pacote'} — ${formatMoney(Number(plan.price_cents ?? 0))} → ${formatMoney(Number(plan.credit_cents ?? plan.price_cents ?? 0))}`,
+      `${plan.name ?? 'Pacote'} — ${packagePaymentSummary(
+        Number(plan.price_cents ?? 0),
+        Number(plan.credit_cents ?? plan.price_cents ?? 0),
+      )}`,
       `package:${plan.id}`,
     ).row();
   }
@@ -1170,8 +1173,8 @@ bot.on('callback_query:data', async (ctx) => {
           email: user.email ?? null,
         });
         const caption = [
-          `PIX de ${formatMoney(Number(pix.amount_cents))} gerado.`,
-          `${formatMoney(Number(pix.credit_cents))} serão creditados após confirmação.`,
+          `PIX gerado. ${packagePaymentSummary(Number(pix.amount_cents), Number(pix.credit_cents))}.`,
+          'Os créditos serão adicionados após a confirmação do pagamento.',
           'Código copia e cola:',
           String(pix.qr_code || pix.checkout_url || 'Será enviado pelo Mercado Pago.'),
           'Válido por 30 minutos.',

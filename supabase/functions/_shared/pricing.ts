@@ -124,6 +124,12 @@ export function formatMoney(cents: number): string {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
 }
 
+export function packagePaymentSummary(priceCents: number, creditCents: number): string {
+  const bonusCents = creditCents - priceCents;
+  const bonus = bonusCents > 0 ? ` (inclui bônus de ${formatMoney(bonusCents)})` : '';
+  return `Pague ${formatMoney(priceCents)} e receba ${formatMoney(creditCents)}${bonus}`;
+}
+
 export async function priceTable(store: Store): Promise<string> {
   const modules = await activeModules(store);
   const lines = ['Tabela de preços (descontados do seu saldo):'];
