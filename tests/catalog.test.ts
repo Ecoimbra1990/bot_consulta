@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PUBLIC_QUERY_DEFINITIONS, normalizeModuleInput } from '../supabase/functions/_shared/modules.ts';
+import { CPF_CNPJ_QUERY_DEFINITIONS, normalizeModuleInput } from '../supabase/functions/_shared/modules.ts';
 import { MemoryStore } from './helpers/memory-store.ts';
 
 afterEach(() => {
@@ -21,7 +21,7 @@ describe('atualização de saldo de pacotes CPF.CNPJ API', () => {
     vi.stubGlobal('fetch', fetchMock);
     const { syncApiCatalog } = await import('../supabase/functions/_shared/catalog.ts');
     const store = new MemoryStore();
-    for (const definition of PUBLIC_QUERY_DEFINITIONS) {
+    for (const definition of CPF_CNPJ_QUERY_DEFINITIONS) {
       await store.insert('api_modules', normalizeModuleInput({ module_key: definition.moduleKey, cost_cents: 0 }));
     }
 
@@ -32,7 +32,7 @@ describe('atualização de saldo de pacotes CPF.CNPJ API', () => {
     expect(result.alerts).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(10);
     expect(fetchMock.mock.calls.map(([url]) => String(url)).sort()).toEqual(
-      PUBLIC_QUERY_DEFINITIONS
+      CPF_CNPJ_QUERY_DEFINITIONS
         .map((definition) => `https://api.cpfcnpj.com.br/cpfcnpj_test_token/saldo/${definition.packageId}`)
         .sort(),
     );

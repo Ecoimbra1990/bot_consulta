@@ -122,22 +122,27 @@ export function CatalogPage() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const [modulesResult, transactionsResult, usersResult, availableResult] = await Promise.all([
-      supabase.from('api_modules').select('*').order('menu_order', { ascending: true }).limit(200),
-      supabase.from('wallet_transactions').select('*').order('created_at', { ascending: false }).limit(100),
-      supabase.from('users').select('id,name,email'),
-      invokeAdmin<{ modules: AvailableModule[] }>('module.available', {}),
-    ]);
-    const failed = modulesResult.error ?? transactionsResult.error ?? usersResult.error;
-    if (failed) {
-      setError(getErrorMessage(failed));
-    } else {
-      setModules(((modulesResult.data ?? []) as ApiModule[]).filter((module) => isPublicModuleKey(module.module_key)));
-      setAvailableModules(availableResult.modules);
-      setTransactions((transactionsResult.data ?? []) as WalletTransaction[]);
-      setUsers((usersResult.data ?? []) as UserSummary[]);
+    try {
+      const [modulesResult, transactionsResult, usersResult, availableResult] = await Promise.all([
+        supabase.from('api_modules').select('*').order('menu_order', { ascending: true }).limit(200),
+        supabase.from('wallet_transactions').select('*').order('created_at', { ascending: false }).limit(100),
+        supabase.from('users').select('id,name,email'),
+        invokeAdmin<{ modules: AvailableModule[] }>('module.available', {}),
+      ]);
+      const failed = modulesResult.error ?? transactionsResult.error ?? usersResult.error;
+      if (failed) {
+        setError(getErrorMessage(failed));
+      } else {
+        setModules(((modulesResult.data ?? []) as ApiModule[]).filter((module) => isPublicModuleKey(module.module_key)));
+        setAvailableModules(availableResult.modules);
+        setTransactions((transactionsResult.data ?? []) as WalletTransaction[]);
+        setUsers((usersResult.data ?? []) as UserSummary[]);
+      }
+    } catch (loadError) {
+      setError(getErrorMessage(loadError));
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -205,6 +210,13 @@ export function CatalogPage() {
       setError('Informe o custo da API em centavos.');
       return;
     }
+    const selectedModuleKey = formText(editing, 'module_key') || editing.id;
+    const selectedModule = availableModules.find((module) => module.moduleKey === selectedModuleKey);
+    const configuredModule = modules.find((module) => module.module_key === selectedModuleKey);
+    if ((selectedModule?.provider === 'apibrasil' || configuredModule?.source === 'apibrasil') && costCents === 0) {
+      setError('O custo da API deve ser maior que zero para módulos APIBrasil.');
+      return;
+    }
     if (marginPercent === null || marginPercent <= 0 || marginPercent >= 100) {
       setError('A margem bruta deve ser maior que 0% e menor que 100%.');
       return;
@@ -254,7 +266,7 @@ export function CatalogPage() {
     setSyncing(true);
     try {
       const result = await invokeAdmin<{ modules: number; alerts: string[] }>('catalog.sync', {});
-      setNotice(`Saldos atualizados: ${result.modules} pacotes.${result.alerts.length ? ` ${result.alerts.join(' ')}` : ''}`);
+      setNotice(`Saldos CPF.CNPJ atualizados: ${result.modules} pacotes.${result.alerts.length ? ` ${result.alerts.join(' ')}` : ''}`);
       await load();
     } catch (syncError) {
       setError(getErrorMessage(syncError));
@@ -272,7 +284,7 @@ export function CatalogPage() {
   const moduleColumns: TableColumn<ApiModule>[] = [
     {
       header: 'Módulo',
-      className: 'w-[23%]',
+      className: 'w-[20%]',
       render: (module) => (
         <div className="min-w-0">
           <div className="break-words font-medium text-white">
@@ -284,15 +296,15 @@ export function CatalogPage() {
         </div>
       ),
     },
-    { header: 'Grupo', className: 'w-[13%]', render: (module) => module.category ?? '-' },
+    { header: 'Grupo', className: 'w-[11%]', render: (module) => module.category ?? '-' },
     {
       header: 'Custo API',
-      className: 'w-[10%] whitespace-nowrap',
+      className: 'w-[8%] whitespace-nowrap',
       render: (module) => formatCurrency(module.cost_cents),
     },
     {
       header: 'Margem bruta',
-      className: 'w-[10%] whitespace-nowrap',
+      className: 'w-[8%] whitespace-nowrap',
       render: (module) => {
         const margin = Number(module.margin_percent);
         return Number.isFinite(margin)
@@ -302,7 +314,7 @@ export function CatalogPage() {
     },
     {
       header: 'Sugestão cobrança',
-      className: 'w-[13%] whitespace-nowrap',
+      className: 'w-[11%] whitespace-nowrap',
       render: (module) => {
         const price = calculatedPrice(module);
         return price ? formatCurrency(price.priceCents) : '-';
@@ -310,7 +322,7 @@ export function CatalogPage() {
     },
     {
       header: 'Lucro bruto',
-      className: 'w-[13%] whitespace-nowrap',
+      className: 'w-[10%] whitespace-nowrap',
       render: (module) => {
         const price = calculatedPrice(module);
         return price ? `+${formatCurrency(price.profitCents)}` : '-';
@@ -318,12 +330,12 @@ export function CatalogPage() {
     },
     {
       header: 'Saldo do pacote',
-      className: 'w-[9%] whitespace-nowrap',
+      className: 'w-[8%] whitespace-nowrap',
       render: (module) => module.provider_balance ?? '-',
     },
     {
       header: 'Telegram',
-      className: 'w-[8%]',
+      className: 'w-[7%]',
       render: (module) => {
         if (!isPublicModuleKey(module.module_key)) {
           return 'Indisponível';
@@ -338,7 +350,7 @@ export function CatalogPage() {
     },
     {
       header: 'Ações',
-      className: 'w-[14%]',
+      className: 'w-[9%]',
       render: (module) => (
         <RowActions
           disabled={savingId === module.module_key}
@@ -369,10 +381,11 @@ export function CatalogPage() {
         <div className="flex gap-2">
           <button
             type="button"
+            disabled={availableModules.length === 0}
             onClick={startCreate}
-            className="rounded-md bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500"
+            className="rounded-md bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Novo módulo
+            {availableModules.length === 0 ? 'Todos os módulos estão cadastrados' : 'Adicionar módulo'}
           </button>
           <button
             type="button"
@@ -380,7 +393,7 @@ export function CatalogPage() {
             onClick={() => void handleSync()}
             className="rounded-md border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-60"
           >
-            {syncing ? 'Atualizando...' : 'Atualizar saldos da API'}
+            {syncing ? 'Atualizando...' : 'Atualizar saldos CPF.CNPJ'}
           </button>
         </div>
       </div>

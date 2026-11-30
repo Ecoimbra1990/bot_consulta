@@ -140,7 +140,10 @@ export function validateQueryInputField(field: QueryInputField, value: unknown):
       throw new Error('Data inválida. Use DD/MM/AAAA.');
     }
     case 'text':
-      if (!raw || raw.length > 120 || /[\u0000-\u001f]/.test(raw)) {
+      if (!raw || raw.length > 120 || [...raw].some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 32 || code === 127;
+      })) {
         throw new Error(`Informe ${field.label.toLocaleLowerCase('pt-BR')} (até 120 caracteres).`);
       }
       return raw;
@@ -198,6 +201,9 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
     rawInputs[primaryField.key] = validated.keyValue;
   }
   const canonicalInputs = validateModuleInputs(publicQuery, rawInputs);
+  if (primaryField && canonicalInputs[primaryField.key] !== validated.keyValue) {
+    throw new Error(`O campo ${primaryField.label} não corresponde ao valor principal informado`);
+  }
   const keyValue = String(canonicalInputs[primaryField?.key ?? ''] ?? validated.keyValue);
   const { entity, keyType } = validated;
   if (!(await checkRateLimit(store, 'query', input.userId))) {
@@ -300,10 +306,11 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
     return refund(result.error || 'Erro no provedor');
   }
 
+  const normalized = { ...result.normalized, module_label: price.moduleLabel };
   const rawEncrypted = await encryptText(JSON.stringify(result.raw));
   await store.upsert(
     'query_results',
-    { query_id: query.id, raw_encrypted: rawEncrypted, normalized_json: result.normalized, fetched_at: now },
+    { query_id: query.id, raw_encrypted: rawEncrypted, normalized_json: normalized, fetched_at: now },
     'query_id',
   );
   await store.update('queries', query.id, {
@@ -325,7 +332,7 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
           key_type: keyType,
           module_key: price.moduleKey,
           raw_encrypted: rawEncrypted,
-          normalized_json: result.normalized,
+          normalized_json: normalized,
           is_mock: false,
           expires_at: new Date(Date.now() + settings.query_cache_ttl_seconds * 1000).toISOString(),
           created_at: now,

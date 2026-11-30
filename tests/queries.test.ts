@@ -22,6 +22,20 @@ function fakeProvider(): QueryProvider {
   };
 }
 
+function fakeApiBrasilProvider(): QueryProvider {
+  return {
+    name: 'apibrasil',
+    queryModule: vi.fn(async () => ({
+      provider: 'apibrasil',
+      ok: true,
+      normalized: { provider: 'apibrasil', data: { situacao: 'nada_consta' } },
+      raw: { error: false, data: { dados: { situacao: 'nada_consta' } } },
+      error: '',
+      cost_cents: 0,
+    })),
+  };
+}
+
 async function seedUser(store: MemoryStore, id: string, walletBalanceCents = 100_000): Promise<void> {
   await store.insert('users', { id, wallet_balance_cents: walletBalanceCents, status: 'active' });
 }
@@ -149,7 +163,6 @@ describe('execução de consultas', () => {
       moduleKey: 'protestos-cartorio-nacional',
       provider,
     });
-
     expect(result.status).toBe('completed');
     expect(provider.queryModule).toHaveBeenCalledWith(
       expect.objectContaining({ packageId: 303, entity: 'DOCUMENTO' }),
@@ -163,6 +176,75 @@ describe('execução de consultas', () => {
       moduleKey: 'protestos-cartorio-nacional',
       provider,
     })).rejects.toThrow('Informe um CPF ou CNPJ válido');
+  });
+
+  it('valida entradas APIBrasil, cobra custo/margem e isola o cache por todos os campos', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    const provider = fakeApiBrasilProvider();
+    const baseInput = {
+      userId: 'u1',
+      entity: 'DOCUMENTO',
+      keyType: 'cpf_cnpj',
+      keyValue: '52998224725',
+      moduleKey: 'trf-certidao',
+      inputs: { documento: '52998224725', regiao: '1', tipo_certidao: 'cível' },
+      provider,
+    };
+
+    const first = await runQuery(store, baseInput);
+    const second = await runQuery(store, {
+      ...baseInput,
+      inputs: { ...baseInput.inputs, regiao: '2' },
+    });
+
+    expect(first).toMatchObject({ status: 'completed', cost_cents: 79, charged_cents: 105 });
+    expect(second).toMatchObject({ status: 'completed', charged_cents: 105 });
+    expect(provider.queryModule).toHaveBeenCalledTimes(2);
+    expect(provider.queryModule).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ moduleKey: 'trf-certidao' }),
+      { documento: '52998224725', regiao: '1', tipo_certidao: 'cível' },
+    );
+    expect(await balance(store, 'u1')).toBe(99_790);
+  });
+
+  it('não chama nem cobra APIBrasil quando uma entrada obrigatória é inválida', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    const provider = fakeApiBrasilProvider();
+
+    await expect(runQuery(store, {
+      userId: 'u1',
+      entity: 'PF',
+      keyType: 'cpf',
+      keyValue: '52998224725',
+      moduleKey: 'tse-crimes-eleitorais',
+      inputs: { cpf: '52998224725', nome: 'Fulano', nome_mae: '', data_nascimento: '01/01/1990' },
+      provider,
+    })).rejects.toThrow('Nome da mãe é obrigatório');
+
+    expect(provider.queryModule).not.toHaveBeenCalled();
+    expect(await balance(store, 'u1')).toBe(100_000);
+  });
+
+  it('rejeita quando o identificador principal diverge dos campos enviados ao provedor', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    const provider = fakeApiBrasilProvider();
+
+    await expect(runQuery(store, {
+      userId: 'u1',
+      entity: 'VEICULO',
+      keyType: 'placa',
+      keyValue: 'ABC1D23',
+      moduleKey: 'multas-renainf',
+      inputs: { placa: 'XYZ1A23' },
+      provider,
+    })).rejects.toThrow('não corresponde ao valor principal');
+
+    expect(provider.queryModule).not.toHaveBeenCalled();
+    expect(await balance(store, 'u1')).toBe(100_000);
   });
 
   it('bloqueia consulta com saldo insuficiente', async () => {

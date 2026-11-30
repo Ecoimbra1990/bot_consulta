@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { activeModules, normalizeModuleInput, PUBLIC_QUERY_DEFINITIONS } from '../supabase/functions/_shared/modules.ts';
+import {
+  activeModules,
+  APIBRASIL_QUERY_DEFINITIONS,
+  CPF_CNPJ_QUERY_DEFINITIONS,
+  normalizeModuleInput,
+} from '../supabase/functions/_shared/modules.ts';
 import { resolvePrice } from '../supabase/functions/_shared/pricing.ts';
 import { MemoryStore } from './helpers/memory-store.ts';
 
 describe('módulos CPF.CNPJ API', () => {
   it('publica somente os dez pacotes autorizados com os respectivos IDs', () => {
-    expect(PUBLIC_QUERY_DEFINITIONS.map(({ moduleKey, packageId }) => [moduleKey, packageId])).toEqual([
+    expect(CPF_CNPJ_QUERY_DEFINITIONS.map(({ moduleKey, packageId }) => [moduleKey, packageId])).toEqual([
       ['cpf-lookalike', 21],
       ['cpf-h', 14],
       ['cpf-programas-sociais', 22],
@@ -17,7 +22,7 @@ describe('módulos CPF.CNPJ API', () => {
       ['protestos-cartorio-nacional', 303],
       ['credito-completo-pf-cadastro-positivo', 315],
     ]);
-    expect(PUBLIC_QUERY_DEFINITIONS.map(({ label }) => label)).toEqual([
+    expect(CPF_CNPJ_QUERY_DEFINITIONS.map(({ label }) => label)).toEqual([
       'CPF - Consulta básica',
       'CPF - Relacionamentos',
       'CPF - Programas sociais',
@@ -29,6 +34,27 @@ describe('módulos CPF.CNPJ API', () => {
       'CPF/CNPJ - Protestos em cartório',
       'CPF - Crédito e Cadastro Positivo',
     ]);
+  });
+
+  it('define os 21 módulos APIBrasil, agrupados e com schemas de entrada', () => {
+    expect(APIBRASIL_QUERY_DEFINITIONS).toHaveLength(21);
+    expect(APIBRASIL_QUERY_DEFINITIONS.map(({ apiType }) => apiType)).toEqual([
+      'dados-busca-telefone', 'renainf', 'restricoes-veiculares', 'documento-crlv-ba',
+      'cadin-estadual', 'trf-certidao', 'trt-consulta', 'pf-antecedentes',
+      'tse-crimes-eleitorais', 'tse-quitacao-eleitoral', 'tj-certidao',
+      'certidao-negativa-de-debitos', 'certidao-negativa-de-debitos-pj',
+      'certidao-negativa-cnj', 'stm-certidao', 'cnd-municipal', 'mpf-certidao',
+      'ccd-pf', 'ccd-pj', 'bolsa-familia-nis', 'bpc',
+    ]);
+    expect(APIBRASIL_QUERY_DEFINITIONS.every((definition) => definition.defaultMarginPercent === 25)).toBe(true);
+    expect(APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'documento-crlv-ba'))
+      .toMatchObject({ defaultCostCents: 3000, endpoint: '/consulta/veiculos/credits', group: 'Veículos' });
+    expect(APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'tse-crimes-eleitorais')?.inputFields.map((field) => field.key))
+      .toEqual(['cpf', 'nome', 'nome_mae', 'data_nascimento']);
+  });
+
+  it('rejeita módulos APIBrasil sem custo de provedor', () => {
+    expect(() => normalizeModuleInput({ module_key: 'bpc', cost_cents: 0 })).toThrow('custo da API deve ser maior que zero');
   });
 
   it('normaliza módulos canônicos e rejeita opções fora do escopo', () => {
@@ -48,16 +74,20 @@ describe('módulos CPF.CNPJ API', () => {
 
   it('mantém cada módulo CPF/placa como opção separada e oculta os desativados', async () => {
     const store = new MemoryStore();
-    for (const definition of PUBLIC_QUERY_DEFINITIONS) {
-      await store.insert('api_modules', normalizeModuleInput({ module_key: definition.moduleKey, cost_cents: 0 }));
+    for (const definition of [...CPF_CNPJ_QUERY_DEFINITIONS, ...APIBRASIL_QUERY_DEFINITIONS]) {
+      await store.insert('api_modules', normalizeModuleInput({
+        module_key: definition.moduleKey,
+        cost_cents: definition.defaultCostCents,
+        margin_percent: definition.defaultMarginPercent,
+      }));
     }
     await store.update('api_modules', 'cpf-cns', { active: false }, 'module_key');
 
     const modules = await activeModules(store);
 
-    expect(modules).toHaveLength(9);
-    expect(modules.filter((module) => module.entity === 'PF').map((module) => module.packageId)).toEqual([21, 14, 22, 29, 315]);
-    expect(modules.filter((module) => module.entity === 'VEICULO').map((module) => module.packageId)).toEqual([503, 513]);
+    expect(modules).toHaveLength(30);
+    expect(modules.filter((module) => module.source === 'cpfcnpj' && module.entity === 'PF').map((module) => module.packageId)).toEqual([21, 14, 22, 29, 315]);
+    expect(modules.filter((module) => module.source === 'cpfcnpj' && module.entity === 'VEICULO').map((module) => module.packageId)).toEqual([503, 513]);
     expect(modules.some((module) => module.moduleKey === 'cpf-cns')).toBe(false);
   });
 
@@ -95,7 +125,7 @@ describe('módulos CPF.CNPJ API', () => {
         cost_cents: costCents,
         margin_percent: marginPercent,
       }));
-      const definition = PUBLIC_QUERY_DEFINITIONS.find((item) => item.moduleKey === moduleKey)!;
+      const definition = CPF_CNPJ_QUERY_DEFINITIONS.find((item) => item.moduleKey === moduleKey)!;
       const price = await resolvePrice(store, definition.entity, definition.keyType, definition.mode, moduleKey);
       expect(price).toMatchObject({ costCents, priceCents: expectedPriceCents });
     }
@@ -113,6 +143,7 @@ describe('módulos CPF.CNPJ API', () => {
 
   it('oferece as opções estáticas quando ainda não há linhas configuradas', async () => {
     const modules = await activeModules(new MemoryStore());
-    expect(modules.map((module) => module.packageId)).toEqual([21, 14, 22, 24, 29, 10, 503, 513, 303, 315]);
+    expect(modules.filter((module) => module.source === 'cpfcnpj').map((module) => module.packageId)).toEqual([21, 14, 22, 24, 29, 10, 303, 315, 503, 513]);
+    expect(modules.filter((module) => module.source === 'apibrasil')).toHaveLength(21);
   });
 });

@@ -224,7 +224,8 @@ export function normalizeModuleInput(payload: Row): Row {
   if (definition.provider === 'apibrasil' && costCents === 0) {
     throw new Error('O custo da API deve ser maior que zero para módulos APIBrasil');
   }
-  const marginPercent = percentage(payload.margin_percent ?? payload.marginPercent ?? 50, 'Margem de lucro');
+  const defaultMargin = definition.provider === 'apibrasil' ? definition.defaultMarginPercent : 50;
+  const marginPercent = percentage(payload.margin_percent ?? payload.marginPercent ?? defaultMargin, 'Margem de lucro');
   const group = text(payload.category ?? payload.group, definition.group);
   if (!ALLOWED_GROUPS.has(group)) {
     throw new Error('Grupo do módulo inválido');

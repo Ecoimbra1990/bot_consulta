@@ -35,6 +35,7 @@ export type QueryProviderName = 'cpfcnpj' | 'apibrasil';
 
 export interface ResolvedPrice {
   moduleKey: string;
+  moduleLabel: string;
   endpoint: string;
   serviceName: string;
   datasetKey: string;
@@ -88,6 +89,7 @@ export async function resolvePrice(
     const priceCents = Math.round((costCents * 10_000) / (10_000 - marginBasisPoints));
     return {
       moduleKey,
+      moduleLabel: String(row?.label ?? publicQuery.label),
       endpoint,
       serviceName,
       datasetKey,
@@ -101,6 +103,7 @@ export async function resolvePrice(
   const fallback = MODULE_FALLBACK_PRICES[moduleKey] ?? fallbackPriceFor(entity, keyType, queryMode);
   return {
     moduleKey,
+    moduleLabel: String(row?.label ?? publicQuery.label),
     endpoint,
     serviceName,
     datasetKey,

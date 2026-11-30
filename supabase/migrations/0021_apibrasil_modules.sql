@@ -8,6 +8,26 @@ update public.api_modules
    end
  where category is null;
 
+update public.api_modules
+   set label = case module_key
+     when 'cpf-lookalike' then 'CPF - Consulta básica'
+     when 'cpf-h' then 'CPF - Relacionamentos'
+     when 'cpf-programas-sociais' then 'CPF - Programas sociais'
+     when 'cpf-cns' then 'CPF - Cartão Nacional de Saúde (CNS)'
+     when 'cpf-cnh' then 'CPF - Carteira de Habilitação (CNH)'
+     when 'cnpj-c' then 'CNPJ - Consulta cadastral'
+     when 'bin-nacional-completa' then 'Veículo - Dados completos pela placa'
+     when 'leilao-plus' then 'Veículo - Histórico de leilão'
+     when 'protestos-cartorio-nacional' then 'CPF/CNPJ - Protestos em cartório'
+     when 'credito-completo-pf-cadastro-positivo' then 'CPF - Crédito e Cadastro Positivo'
+     else label
+   end
+ where module_key in (
+   'cpf-lookalike', 'cpf-h', 'cpf-programas-sociais', 'cpf-cns', 'cpf-cnh',
+   'cnpj-c', 'bin-nacional-completa', 'leilao-plus',
+   'protestos-cartorio-nacional', 'credito-completo-pf-cadastro-positivo'
+ );
+
 insert into public.api_modules (
   module_key, label, endpoint, cost_cents, margin_percent, source, payload_json,
   entity, key_type, mode, dataset_key, service_name, category, active, managed_by, menu_order

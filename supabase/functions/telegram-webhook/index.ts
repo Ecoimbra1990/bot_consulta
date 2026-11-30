@@ -5,7 +5,7 @@ import { bootstrap, createPixTopup } from '../_shared/billing.ts';
 import { decryptText, encryptText } from '../_shared/crypto.ts';
 import { config, validateRuntime } from '../_shared/env.ts';
 import { acceptConsent, exportUserData, hasConsent, requestDeletion } from '../_shared/dsr.ts';
-import { activeModules, isAsyncQuery, publicQueryFor, type ActiveModule, type QueryInputField } from '../_shared/modules.ts';
+import { activeModules, isAsyncQuery, publicQueryFor, type ActiveModule } from '../_shared/modules.ts';
 import { formatMoney, priceTable, resolvePrice, WELCOME_BONUS_CENTS } from '../_shared/pricing.ts';
 import { PermissionError, runQuery, validateQueryInputField } from '../_shared/queries.ts';
 import { createStore } from '../_shared/store.ts';

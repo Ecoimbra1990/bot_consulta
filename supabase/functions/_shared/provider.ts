@@ -172,7 +172,7 @@ export class ApiBrasilAdapter implements QueryProvider {
     } catch {
       return this.unavailable(`Resposta inválida da APIBrasil (HTTP ${response.status}).`);
     }
-    if (!response.ok || body.error !== false) {
+    if (!body || typeof body !== 'object' || !response.ok || body.error !== false) {
       return this.unavailable(apibrasilError(body, response.status));
     }
 
