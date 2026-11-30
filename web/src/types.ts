@@ -30,7 +30,7 @@ export interface Plan {
 export interface Subscription {
   id: string;
   user_id: string;
-  plan_id: string;
+  plan_id: string | null;
   source: string;
   status: string;
   starts_at: string;

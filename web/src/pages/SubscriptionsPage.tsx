@@ -297,7 +297,13 @@ export function SubscriptionsPage() {
         </div>
       ),
     },
-    { header: 'Plano', render: (subscription) => planById.get(subscription.plan_id)?.name ?? subscription.plan_id.slice(0, 8) },
+    {
+      header: 'Plano',
+      render: (subscription) =>
+        subscription.plan_id
+          ? planById.get(subscription.plan_id)?.name ?? subscription.plan_id.slice(0, 8)
+          : 'Plano removido',
+    },
     { header: 'Origem', render: (subscription) => subscription.source },
     {
       header: 'Status',
