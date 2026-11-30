@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CrudDialog, type CrudField } from '../components/CrudDialog';
 import { RowActions } from '../components/RowActions';
 import { Table, type TableColumn } from '../components/Table';
@@ -36,12 +36,6 @@ const userFields: CrudField[] = [
   { name: 'telegram_id', label: 'Telegram ID', type: 'number' },
   { name: 'email', label: 'E-mail' },
   {
-    name: 'wallet_balance_cents',
-    label: 'Saldo da carteira (centavos)',
-    type: 'number',
-    description: 'Informe em centavos: R$ 1,00 = 100 centavos.',
-  },
-  {
     name: 'role',
     label: 'Perfil',
     type: 'select',
@@ -65,9 +59,12 @@ const userFields: CrudField[] = [
 export function UsersPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [links, setLinks] = useState<TelegramLink[]>([]);
+  const [searchInput, setSearchInput] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
+  const loadSequence = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [form, setForm] = useState<NewUserForm>(initialForm);
@@ -75,41 +72,118 @@ export function UsersPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [editing, setEditing] = useState<(CrudValues & { id: string }) | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    const requestId = ++loadSequence.current;
     setLoading(true);
     setLoadError(null);
+    setUsers([]);
+    setLinks([]);
+    setCount(0);
+
+    if (!searchTerm.trim()) {
+      setLoading(false);
+      return;
+    }
 
     try {
-      const from = page * PAGE_SIZE;
-      const [usersResult, linksResult] = await Promise.all([
-        supabase
-          .from('users')
-          .select('*', { count: 'exact' })
-          .order('created_at', { ascending: false })
-          .range(from, from + PAGE_SIZE - 1),
-        supabase.from('user_telegram_accounts').select('*').limit(500),
-      ]);
-
-      const failed = usersResult.error ?? linksResult.error;
-      if (failed) {
-        setLoadError(getErrorMessage(failed));
-      } else {
-        setUsers((usersResult.data ?? []) as User[]);
-        setLinks((linksResult.data ?? []) as TelegramLink[]);
-        setCount(usersResult.count ?? 0);
+      const filterValue = searchTerm.trim().slice(0, 100).replace(/[\\,()"%*_]/g, ' ').trim();
+      if (!filterValue) {
+        setUsers([]);
+        setLinks([]);
+        setCount(0);
+        setLoadError('Informe um Telegram ID, nome ou e-mail válido para pesquisar.');
+        return;
       }
+
+      const from = page * PAGE_SIZE;
+      const clauses = [`name.ilike.*${filterValue}*`, `email.ilike.*${filterValue}*`];
+      const telegramIdSearch = /^\d{1,20}$/.test(searchTerm.trim()) ? searchTerm.trim() : null;
+      if (telegramIdSearch && BigInt(telegramIdSearch) <= 9_223_372_036_854_775_807n) {
+        clauses.push(`telegram_id.eq.${telegramIdSearch}`);
+      }
+
+      if (telegramIdSearch) {
+        const telegramLinkResult = await supabase
+          .from('user_telegram_accounts')
+          .select('user_id')
+          .eq('telegram_id', telegramIdSearch)
+          .limit(1);
+        if (requestId !== loadSequence.current) {
+          return;
+        }
+        if (telegramLinkResult.error) {
+          setLoadError(getErrorMessage(telegramLinkResult.error));
+          return;
+        }
+        const linkedUserId = telegramLinkResult.data?.[0]?.user_id;
+        if (linkedUserId) {
+          clauses.push(`id.eq.${linkedUserId}`);
+        }
+      }
+
+      const usersResult = await supabase
+        .from('users')
+        .select('*', { count: 'exact' })
+        .or(clauses.join(','))
+        .order('created_at', { ascending: false })
+        .range(from, from + PAGE_SIZE - 1);
+      if (requestId !== loadSequence.current) {
+        return;
+      }
+
+      if (usersResult.error) {
+        setLoadError(getErrorMessage(usersResult.error));
+        return;
+      }
+
+      const resultUsers = (usersResult.data ?? []) as User[];
+      const userIds = resultUsers.map((user) => user.id);
+      let resultLinks: TelegramLink[] = [];
+      if (userIds.length > 0) {
+        const linksResult = await supabase
+          .from('user_telegram_accounts')
+          .select('*')
+          .in('user_id', userIds)
+          .limit(500);
+        if (requestId !== loadSequence.current) {
+          return;
+        }
+        if (linksResult.error) {
+          setLoadError(getErrorMessage(linksResult.error));
+          return;
+        }
+        resultLinks = (linksResult.data ?? []) as TelegramLink[];
+      }
+      setUsers(resultUsers);
+      setLinks(resultLinks);
+      setCount(usersResult.count ?? 0);
     } catch (error) {
-      setLoadError(getErrorMessage(error));
+      if (requestId === loadSequence.current) {
+        setLoadError(getErrorMessage(error));
+      }
     } finally {
-      setLoading(false);
+      if (requestId === loadSequence.current) {
+        setLoading(false);
+      }
     }
-  }, [page]);
+  }, [page, searchTerm]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  function handleSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPage(0);
+    setSearchTerm(searchInput.trim());
+  }
+
+  function clearSearch() {
+    setSearchInput('');
+    setSearchTerm('');
+    setPage(0);
+  }
 
   function setField<K extends keyof NewUserForm>(field: K, value: NewUserForm[K]) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -122,18 +196,21 @@ export function UsersPage() {
 
     try {
       const telegramId = form.telegram_id.trim();
+      const email = form.email.trim();
 
       await invokeAdmin('user.create', {
         name: form.name.trim(),
         telegram_id: telegramId ? Number(telegramId) : null,
-        email: form.email.trim(),
+        email,
         password: form.password,
         role: form.role,
         status: form.status,
       });
 
       setForm(initialForm);
-      await load();
+      setSearchInput(email);
+      setSearchTerm(email);
+      setPage(0);
     } catch (error) {
       setActionError(getErrorMessage(error));
     } finally {
@@ -207,7 +284,6 @@ export function UsersPage() {
       name: toFormText(user.name),
       telegram_id: toFormText(user.telegram_id),
       email: toFormText(user.email),
-      wallet_balance_cents: toFormText(user.wallet_balance_cents),
       role: user.role,
       status: user.status,
     });
@@ -233,7 +309,6 @@ export function UsersPage() {
           name: formText(editing, 'name'),
           telegram_id: formNumber(editing, 'telegram_id'),
           email: formText(editing, 'email').toLowerCase(),
-          wallet_balance_cents: formNumber(editing, 'wallet_balance_cents'),
           role: formText(editing, 'role'),
           status: formText(editing, 'status'),
         },
@@ -244,23 +319,6 @@ export function UsersPage() {
       setActionError(getErrorMessage(error));
     } finally {
       setSavingId(null);
-    }
-  }
-
-  async function handleDelete(user: User) {
-    if (!window.confirm(`Excluir o usuário ${user.name || user.email}?`)) {
-      return;
-    }
-    setDeletingId(user.id);
-    setActionError(null);
-
-    try {
-      await invokeAdmin('crud.delete', { table: 'users', id: user.id });
-      await load();
-    } catch (error) {
-      setActionError(getErrorMessage(error));
-    } finally {
-      setDeletingId(null);
     }
   }
 
@@ -326,9 +384,8 @@ export function UsersPage() {
             Vincular Telegram
           </button>
           <RowActions
-            disabled={savingId === user.id || deletingId === user.id}
+            disabled={savingId === user.id}
             onEdit={() => startEdit(user)}
-            onDelete={() => void handleDelete(user)}
           />
         </div>
       ),
@@ -342,9 +399,41 @@ export function UsersPage() {
       <div>
         <h1 className="text-2xl font-bold text-white">Usuários</h1>
         <p className="mt-1 text-sm text-slate-400">
-          Cadastros e situação dos usuários. “Pendente” não bloqueia o bot; consultas exigem consentimento, conta desbloqueada e saldo suficiente.
+          Pesquise por Telegram ID, nome ou e-mail para consultar e administrar um cadastro. Ajustes de saldo geram lançamento financeiro; exclusões de dados são tratadas em Solicitações de privacidade. “Pendente” não bloqueia o bot; consultas exigem consentimento, conta desbloqueada e saldo suficiente.
         </p>
       </div>
+
+      <form className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900 p-5 sm:flex-row" onSubmit={handleSearch}>
+        <div className="flex-1">
+          <label className={labelClass} htmlFor="user-search">Buscar usuário</label>
+          <input
+            id="user-search"
+            type="search"
+            className={inputClass}
+            placeholder="Telegram ID, nome ou e-mail"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            maxLength={100}
+          />
+        </div>
+        <div className="flex items-end gap-2">
+          <button
+            type="submit"
+            disabled={loading || !searchInput.trim()}
+            className="rounded-md bg-sky-600 px-4 py-2 font-semibold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Buscar
+          </button>
+          <button
+            type="button"
+            onClick={clearSearch}
+            disabled={!searchInput && !searchTerm}
+            className="rounded-md border border-slate-700 px-4 py-2 text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Limpar
+          </button>
+        </div>
+      </form>
 
       <section className="rounded-lg border border-slate-800 bg-slate-900 p-5">
         <h2 className="text-lg font-semibold text-white">Novo usuário</h2>
@@ -395,11 +484,15 @@ export function UsersPage() {
 
       {loadError && <p className="rounded-md bg-red-500/10 px-4 py-3 text-sm text-red-300">{loadError}</p>}
 
-      {loading ? (
+      {!searchTerm ? (
+        <p className="rounded-lg border border-slate-800 bg-slate-900 p-5 text-sm text-slate-400">
+          Os cadastros ficam ocultos até você pesquisar por Telegram ID, nome ou e-mail.
+        </p>
+      ) : loading ? (
         <p className="text-sm text-slate-400">Carregando...</p>
       ) : (
         <>
-          <Table columns={columns} rows={users} rowKey={(user) => user.id} />
+          <Table columns={columns} rows={users} rowKey={(user) => user.id} empty="Nenhum usuário encontrado para essa busca." />
           <div className="flex items-center justify-between text-sm text-slate-400">
             <span>
               Página {page + 1} de {totalPages} · {count} usuários

@@ -6,6 +6,7 @@ export function cronAuthorized(request: Request): boolean {
   if (!secret) {
     return false;
   }
-  const provided = request.headers.get('apikey') ?? request.headers.get('x-cron-secret') ?? '';
-  return timingSafeEqual(secret, provided);
+  const apiKeyMatches = timingSafeEqual(secret, request.headers.get('apikey') ?? '');
+  const cronHeaderMatches = timingSafeEqual(secret, request.headers.get('x-cron-secret') ?? '');
+  return apiKeyMatches || cronHeaderMatches;
 }

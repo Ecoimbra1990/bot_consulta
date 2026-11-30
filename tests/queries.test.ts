@@ -116,6 +116,30 @@ describe('execução de consultas', () => {
     expect(await store.count('query_results')).toBe(3);
   });
 
+  it('não disponibiliza resultado em cache de módulo desativado', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    const provider = fakeProvider();
+    const input = {
+      userId: 'u1',
+      entity: 'PF',
+      keyType: 'cpf',
+      keyValue: '52998224725',
+      provider,
+    };
+
+    await runQuery(store, input);
+    await store.insert('api_modules', normalizeModuleInput({
+      module_key: 'cpf-lookalike',
+      cost_cents: 27,
+      active: false,
+    }));
+
+    await expect(runQuery(store, input)).rejects.toThrow('Módulo cpf-lookalike não está ativo');
+    expect(provider.queryModule).toHaveBeenCalledTimes(1);
+    expect(await store.count('queries')).toBe(1);
+  });
+
   it('envia para o pacote explicitamente escolhido e aplica seu preço cadastrado', async () => {
     const store = new MemoryStore();
     await seedUser(store, 'u1');

@@ -28,7 +28,7 @@ Firebase não é usado para hospedar ou executar o bot. O SDK Firebase permanece
 4. `supabase start` e `supabase db reset`.
 5. `supabase functions serve --env-file .env`.
 6. `npm run dev` para abrir o painel em `http://localhost:5173`.
-7. Crie o usuário admin no Supabase Auth com `app_metadata: { "role": "admin" }` e e-mail igual a `ADMIN_EMAIL`.
+7. Configure `ADMIN_EMAIL` como segredo do Supabase e crie o usuário admin no Supabase Auth com `app_metadata: { "role": "admin" }` e e-mail correspondente. No primeiro acesso ao painel, o perfil em `public.users` é criado/vinculado automaticamente somente para esse e-mail autorizado.
 
 ## Migração do Firestore
 
@@ -44,7 +44,7 @@ Senhas bcrypt não são importáveis: recrie o usuário admin pelo Auth Admin AP
 
 1. `supabase link --project-ref SEU_PROJECT_REF` e `supabase db push`.
 2. Configure os segredos com `supabase secrets set NOME=valor` para as variáveis de runtime do `.env.example`, incluindo `APP_ENV=production`, `SECRET_KEY`, `ENCRYPTION_KEYS` (ou `FERNET_KEY`), os tokens dos provedores, `MERCADOPAGO_PAYER_EMAIL`, `CRON_SECRET` e `ALLOWED_ORIGINS` para o domínio do painel. `APP_ENV=dev` só é aceito com Supabase local; em produção, a inicialização do webhook falha se faltarem segredos obrigatórios.
-3. Registre `project_url` e `cron_secret_key` no Vault para o pg_cron.
+3. Registre `project_url` e o mesmo valor de `CRON_SECRET` como `cron_secret_key` no Vault para os jobs pg_cron. Chamadas manuais ao endpoint `sync-api-catalog` também exigem `apikey: CRON_SECRET` ou `x-cron-secret: CRON_SECRET`.
 4. Faça deploy das funções:
    - `supabase functions deploy health`
    - `supabase functions deploy telegram-webhook`
@@ -53,6 +53,8 @@ Senhas bcrypt não são importáveis: recrie o usuário admin pelo Auth Admin AP
    - `supabase functions deploy expire-subscriptions`
    - `supabase functions deploy retention-purge`
    - `supabase functions deploy sync-api-catalog`
+
+`admin-api` desativa a verificação JWT do gateway para permitir o preflight CORS; a própria função valida o Bearer token e exige perfil admin ativo. Preserve essa validação no código e faça novo deploy de `admin-api` após alterar essa configuração.
 
 ### Cloudflare Workers (workers.dev)
 
@@ -87,6 +89,10 @@ O adapter CPF.CNPJ usa `GET https://api.cpfcnpj.com.br/{token}/{pacote}/{documen
 O adapter APIBrasil usa `POST https://gateway.apibrasil.io/api/v2` com `Authorization: Bearer ...`; configure `APIBRASIL_TOKEN` como segredo do backend. O painel não aceita URLs ou credenciais arbitrárias: novos tipos de provedor exigem um adapter suportado no código. Os custos iniciais dos módulos APIBrasil seguem os valores publicados pelo provedor e usam margem bruta padrão de 25%, editável por módulo; cobrança sugerida = custo ÷ (1 − margem), arredondada para centavos.
 
 O Telegram coleta os campos de cada consulta em etapas, valida-os e armazena temporariamente o estado da coleta criptografado. Consultas com dados pessoais só podem ser iniciadas no chat privado. Erros HTTP e erros de negócio APIBrasil (inclusive erro informado no corpo com HTTP 200) não são tratados como sucesso; falhas na consulta estornam o valor reservado. A ação “Sincronizar catálogo” atualiza somente os saldos de pacotes CPF.CNPJ pela rota `/saldo/{pacote}`.
+
+## Administração de usuários
+
+A rota `/admin/users` não lista cadastros automaticamente: a busca explícita aceita Telegram ID, nome ou e-mail. Ajustes de saldo são registrados no razão da carteira; a exclusão direta de contas é bloqueada para preservar os registros financeiros e pedidos de remoção de dados devem passar pelo fluxo de privacidade LGPD.
 
 ## LGPD
 

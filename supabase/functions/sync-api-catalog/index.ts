@@ -1,8 +1,12 @@
 import { notifyAdminSafely } from '../_shared/alerts.ts';
 import { syncApiCatalog } from '../_shared/catalog.ts';
+import { cronAuthorized } from '../_shared/cron.ts';
 import { createStore } from '../_shared/store.ts';
 
 Deno.serve(async (request: Request) => {
+  if (!cronAuthorized(request)) {
+    return Response.json({ ok: false, error: 'unauthorized' }, { status: 401 });
+  }
   if (request.method !== 'POST') {
     return Response.json({ ok: false, error: 'method not allowed' }, { status: 405 });
   }

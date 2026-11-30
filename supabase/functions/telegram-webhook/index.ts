@@ -1,7 +1,7 @@
 import { Bot, InlineKeyboard, InputFile, Keyboard, webhookCallback } from 'npm:grammy@^1.38.0';
 import type { Context } from 'npm:grammy@^1.38.0';
 import { logAction } from '../_shared/audit.ts';
-import { bootstrap, createPixTopup } from '../_shared/billing.ts';
+import { createPixTopup } from '../_shared/billing.ts';
 import { decryptText, encryptText } from '../_shared/crypto.ts';
 import { config, validateRuntime } from '../_shared/env.ts';
 import { acceptConsent, exportUserData, hasConsent, requestDeletion } from '../_shared/dsr.ts';
@@ -1468,7 +1468,6 @@ Deno.serve(async (request: Request) => {
     return Response.json({ ok: false, error: 'invalid secret' }, { status: 401 });
   }
   try {
-    await bootstrap(store);
     return await handleUpdate(request);
   } catch (error) {
     return Response.json({ ok: false, error: error instanceof Error ? error.message : String(error) }, { status: 503 });

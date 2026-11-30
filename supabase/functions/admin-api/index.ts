@@ -1,9 +1,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@^2.58.0';
+import { ensureBootstrapAdminProfile } from '../_shared/admin.ts';
 import { activateManualSubscription } from '../_shared/billing.ts';
 import { logAction } from '../_shared/audit.ts';
 import { syncApiCatalog } from '../_shared/catalog.ts';
 import { resolveDeletion } from '../_shared/dsr.ts';
-import { validateRuntime } from '../_shared/env.ts';
+import { env, validateRuntime } from '../_shared/env.ts';
 import { availableModuleDefinitions, normalizeModuleInput } from '../_shared/modules.ts';
 import { updateRuntimeSettings } from '../_shared/settings.ts';
 import { createStore } from '../_shared/store.ts';
@@ -110,7 +111,7 @@ interface CrudSpec {
 }
 
 const CRUD_SPECS: Record<string, CrudSpec> = {
-  users: { columns: ['name', 'telegram_id', 'email', 'role', 'status', 'wallet_balance_cents'], label: 'user' },
+  users: { columns: ['name', 'telegram_id', 'email', 'role', 'status'], label: 'user' },
   plans: { columns: ['name', 'price_cents', 'credit_cents', 'period_days', 'active', 'queries_per_day', 'kind'], label: 'plan' },
   subscriptions: { columns: ['user_id', 'plan_id', 'status', 'starts_at', 'ends_at', 'external_ref', 'payment_id'], label: 'subscription' },
   payments: { columns: ['user_id', 'plan_id', 'subscription_id', 'amount_cents', 'credit_cents', 'kind', 'telegram_chat_id', 'status', 'external_id', 'external_reference', 'checkout_url', 'error'], label: 'payment' },
@@ -120,7 +121,7 @@ const CRUD_SPECS: Record<string, CrudSpec> = {
   dsr_requests: { columns: ['status'], label: 'dsr_request' },
 };
 
-const NUMERIC_COLUMNS = new Set(['telegram_id', 'telegram_chat_id', 'price_cents', 'credit_cents', 'period_days', 'queries_per_day', 'amount_cents', 'cost_cents', 'margin_percent', 'provider_balance', 'charged_cents', 'wallet_balance_cents', 'menu_order']);
+const NUMERIC_COLUMNS = new Set(['telegram_id', 'telegram_chat_id', 'price_cents', 'credit_cents', 'period_days', 'queries_per_day', 'amount_cents', 'cost_cents', 'margin_percent', 'provider_balance', 'charged_cents', 'menu_order']);
 const REQUIRED_NON_NULL = new Set(['price_cents', 'amount_cents', 'cost_cents', 'margin_percent']);
 const TIMESTAMP_COLUMNS = new Set(['starts_at', 'ends_at']);
 const ENUM_VALUES: Record<string, string[]> = {
@@ -278,34 +279,6 @@ async function updateUser(context: AdminContext, userId: string, patch: Row): Pr
   return updated;
 }
 
-async function deleteUser(context: AdminContext, userId: string): Promise<Row> {
-  if (userId === context.actorId) {
-    throw new Error('Você não pode excluir seu próprio usuário');
-  }
-  const target = await context.store.selectById('users', userId);
-  if (!target) {
-    throw new Error('Usuário não encontrado');
-  }
-  if (target.auth_user_id) {
-    const { error } = await serviceClient().auth.admin.deleteUser(String(target.auth_user_id));
-    if (error && !/not found/i.test(error.message)) {
-      throw new Error(error.message);
-    }
-  }
-  if (target.telegram_id) {
-    await context.store.removeWhere('bot_sessions', 'telegram_id', target.telegram_id);
-  }
-  await context.store.remove('users', userId);
-  await logAction(context.store, {
-    actorUserId: context.actorId,
-    action: 'user.delete',
-    targetType: 'user',
-    targetId: userId,
-    metadata: { email: target.email },
-  });
-  return { id: userId, deleted: true };
-}
-
 const handlers: Record<string, Handler> = {
   'user.create': async (context) => {
     const user = await createUser(context);
@@ -377,7 +350,7 @@ const handlers: Record<string, Handler> = {
       throw new Error('ID obrigatório');
     }
     if (table === 'users') {
-      return deleteUser(context, id);
+      throw new Error('Exclusão direta de usuários indisponível. Bloqueie a conta ou use o fluxo de privacidade LGPD.');
     }
     const spec = CRUD_SPECS[table];
     if (!spec) {
@@ -563,6 +536,7 @@ const handlers: Record<string, Handler> = {
     });
     return values;
   },
+  'admin.bootstrap': async (context) => ({ ready: true, user_id: context.actorId }),
 };
 
 const store = createStore();
@@ -592,7 +566,11 @@ Deno.serve(async (request: Request) => {
   if (authError || !authUser.user || authUser.user.app_metadata?.role !== 'admin') {
     return json({ ok: false, error: 'forbidden' }, 403, request);
   }
-  const publicUser = await store.selectOne('users', { eq: { auth_user_id: authUser.user.id } });
+  const publicUser = await ensureBootstrapAdminProfile(
+    store,
+    authUser.user,
+    env('ADMIN_EMAIL'),
+  );
   if (!publicUser || publicUser.role !== 'admin' || publicUser.status !== 'active') {
     return json({ ok: false, error: 'admin user not found' }, 403, request);
   }

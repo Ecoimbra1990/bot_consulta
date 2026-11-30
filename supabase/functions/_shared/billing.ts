@@ -357,39 +357,6 @@ export async function expireSubscriptions(store: Store): Promise<number> {
   return count;
 }
 
-export async function bootstrap(store: Store): Promise<void> {
-  const adminEmail = envAdminEmail();
-  if (adminEmail) {
-    const admin = await store.selectOne('users', { eq: { email: adminEmail } });
-    if (admin) {
-      await store.update('users', admin.id, { role: 'admin', status: 'active' });
-    }
-  }
-  const packages = [
-    { name: 'Básico', price_cents: 1500, credit_cents: 1500 },
-    { name: 'Operacional', price_cents: 3000, credit_cents: 3500 },
-    { name: 'Profissional', price_cents: 5000, credit_cents: 6500 },
-  ];
-  for (const item of packages) {
-    const existing = await store.select('plans', { eq: { name: item.name }, limit: 1 });
-    if (existing.length === 0) {
-      await store.insert('plans', {
-        ...item,
-        period_days: 0,
-        active: true,
-        kind: 'package',
-        queries_per_day: null,
-        created_at: new Date().toISOString(),
-      });
-    }
-  }
-}
-
-function envAdminEmail(): string {
-  const host = globalThis as typeof globalThis & { Deno?: { env: { get(key: string): string | undefined } }; process?: { env?: Record<string, string | undefined> } };
-  return host.Deno?.env?.get('ADMIN_EMAIL') ?? host.process?.env?.['ADMIN_EMAIL'] ?? '';
-}
-
 export function configuredBaseUrl(): string {
   return config.baseUrl;
 }

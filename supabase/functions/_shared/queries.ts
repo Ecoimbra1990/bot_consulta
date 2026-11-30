@@ -213,6 +213,8 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
   const cacheModuleKey = publicQuery.provider === 'apibrasil' ? publicQuery.moduleKey : input.moduleKey ?? '';
   const inputHash = publicQuery.provider === 'apibrasil' ? `:${JSON.stringify(canonicalInputs)}` : '';
   const keyHash = await sha256Hex(`${input.userId}:${entity}:${keyType}:${mode}:${cacheModuleKey}:${keyValue}${inputHash}`);
+  const price = await resolvePrice(store, entity, keyType, mode, input.moduleKey);
+  assertSafeMargin(price);
   const now = new Date().toISOString();
   const cached = await store.selectById('query_cache', keyHash, 'key_hash');
   if (cached && !cached.is_mock && cached.expires_at && new Date(cached.expires_at).getTime() > Date.now()) {
@@ -270,9 +272,6 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
       throw new Error('Não foi possível carregar o resultado em cache. Tente novamente.');
     }
   }
-
-  const price = await resolvePrice(store, entity, keyType, mode, input.moduleKey);
-  assertSafeMargin(price);
 
   const query = await store.insert('queries', {
     user_id: input.userId,

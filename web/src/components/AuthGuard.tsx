@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Navigate, useLocation } from 'react-router-dom';
 import { AdminContext } from '../lib/admin-context';
-import { getErrorMessage } from '../lib/api';
+import { getErrorMessage, invokeAdmin } from '../lib/api';
 import { supabase } from '../lib/supabase';
 
 export function AuthGuard({ children }: { children: ReactNode }) {
@@ -10,7 +10,11 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
+  const [bootstrappedAdminKey, setBootstrappedAdminKey] = useState('');
   const location = useLocation();
+  const adminRole = session?.user.app_metadata?.role === 'admin';
+  const adminUserId = session?.user.id ?? '';
+  const adminKey = `${adminUserId}:${adminRole ? 'admin' : 'other'}:${retry}`;
 
   useEffect(() => {
     let active = true;
@@ -56,6 +60,29 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     };
   }, [retry]);
 
+  useEffect(() => {
+    if (!adminUserId || !adminRole) {
+      return;
+    }
+    let active = true;
+    void invokeAdmin('admin.bootstrap')
+      .then(() => {
+        if (active) {
+          setBootstrappedAdminKey(adminKey);
+          setAuthError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setAuthError(getErrorMessage(error));
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [adminKey, adminRole, adminUserId]);
+
   const signOut = useCallback(async () => {
     try {
       const { error } = await supabase.auth.signOut();
@@ -67,7 +94,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  if (loading) {
+  if (loading || (adminRole && bootstrappedAdminKey !== adminKey)) {
     return <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">Carregando...</div>;
   }
 
@@ -94,7 +121,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 
-  if (session.user.app_metadata?.role !== 'admin') {
+  if (!adminRole) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-950 px-6 text-center">
         <p className="text-lg font-semibold text-white">Acesso restrito a administradores</p>

@@ -64,5 +64,8 @@ verify_jwt = false
 [functions.retention-purge]
 verify_jwt = false
 
+[functions.sync-api-catalog]
+verify_jwt = false
+
 [functions.admin-api]
-verify_jwt = true
+verify_jwt = false
