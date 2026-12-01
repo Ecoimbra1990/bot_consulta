@@ -164,6 +164,56 @@ function apibrasilError(body: Row, status: number): string {
 export class ApiBrasilAdapter implements QueryProvider {
   readonly name = 'apibrasil';
 
+  async accountBalanceCents(): Promise<number> {
+    if (!config.apiBrasil.token) {
+      throw new Error('APIBRASIL_TOKEN não configurado');
+    }
+    let response: Response;
+    try {
+      response = await fetch('https://gateway.apibrasil.io/api/v2/balance', {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${config.apiBrasil.token}`,
+        },
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        throw new Error('Tempo limite excedido ao consultar saldo da APIBrasil');
+      }
+      throw new Error('Falha de comunicação ao consultar saldo da APIBrasil');
+    }
+
+    let body: Row;
+    try {
+      body = await response.json() as Row;
+    } catch {
+      throw new Error(`Resposta inválida ao consultar saldo da APIBrasil (HTTP ${response.status})`);
+    }
+    if (!response.ok || body?.error !== false) {
+      throw new Error(String(body?.message ?? `APIBrasil HTTP ${response.status}`));
+    }
+
+    const rawBalance = body.balance;
+    let balance: number;
+    if (typeof rawBalance === 'number') {
+      balance = rawBalance;
+    } else {
+      const text = String(rawBalance ?? '').trim().replace(/[^\d.,-]/g, '');
+      const normalized = text.includes(',')
+        ? text.replace(/\./g, '').replace(',', '.')
+        : /^-?\d{1,3}(?:\.\d{3})+$/.test(text)
+          ? text.replace(/\./g, '')
+          : text;
+      balance = normalized ? Number(normalized) : Number.NaN;
+    }
+    const balanceCents = Math.round(balance * 100);
+    if (!Number.isFinite(balance) || balance < 0 || !Number.isSafeInteger(balanceCents)) {
+      throw new Error('Saldo inválido retornado pela APIBrasil');
+    }
+    return balanceCents;
+  }
+
   async queryModule(definition: PublicQueryDefinition, inputs: Row | string): Promise<ProviderResult> {
     if (!config.apiBrasil.token) {
       return this.unavailable('APIBRASIL_TOKEN não configurado');

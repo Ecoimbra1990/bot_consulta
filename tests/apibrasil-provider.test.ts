@@ -12,6 +12,35 @@ function json(body: unknown, status = 200): Response {
 }
 
 describe('adapter APIBrasil', () => {
+  it('consulta o saldo da conta pelo endpoint oficial e converte o valor brasileiro para centavos', async () => {
+    vi.stubEnv('APIBRASIL_TOKEN', 'apibrasil_test_token');
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({
+      error: false,
+      balance: '152.570,25',
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { ApiBrasilAdapter } = await import('../supabase/functions/_shared/provider.ts');
+
+    const balanceCents = await new ApiBrasilAdapter().accountBalanceCents();
+
+    expect(balanceCents).toBe(15_257_025);
+    const [url, init] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit];
+    expect(String(url)).toBe('https://gateway.apibrasil.io/api/v2/balance');
+    expect(init.method).toBeUndefined();
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer apibrasil_test_token');
+  });
+
+  it('rejeita uma resposta de saldo inválida sem retornar zero como saldo real', async () => {
+    vi.stubEnv('APIBRASIL_TOKEN', 'apibrasil_test_token');
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({
+      error: false,
+      balance: 'indisponível',
+    })));
+    const { ApiBrasilAdapter } = await import('../supabase/functions/_shared/provider.ts');
+
+    await expect(new ApiBrasilAdapter().accountBalanceCents()).rejects.toThrow('Saldo inválido');
+  });
+
   it('envia POST autenticado para a rota fixa e reconhece o envelope de sucesso', async () => {
     vi.stubEnv('APIBRASIL_TOKEN', 'apibrasil_test_token');
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({

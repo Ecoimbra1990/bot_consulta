@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CrudDialog, type CrudField } from '../components/CrudDialog';
+import { ProviderBalancePanel, type ProviderBalancesSnapshot } from '../components/ProviderBalancePanel';
 import { RowActions } from '../components/RowActions';
 import { Table, type TableColumn } from '../components/Table';
 import { getErrorMessage, invokeAdmin } from '../lib/api';
@@ -128,6 +129,8 @@ export function CatalogPage() {
   const [editing, setEditing] = useState<ModuleForm | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [providerBalances, setProviderBalances] = useState<ProviderBalancesSnapshot | null>(null);
+  const [balanceError, setBalanceError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -270,20 +273,22 @@ export function CatalogPage() {
     }
   }
 
-  async function handleSync() {
-    setError(null);
-    setNotice(null);
+  const handleSync = useCallback(async () => {
     setSyncing(true);
+    setBalanceError(null);
     try {
-      const result = await invokeAdmin<{ modules: number; alerts: string[] }>('catalog.sync', {});
-      setNotice(`Saldos CPF.CNPJ atualizados: ${result.modules} pacotes.${result.alerts.length ? ` ${result.alerts.join(' ')}` : ''}`);
-      await load();
+      const result = await invokeAdmin<ProviderBalancesSnapshot>('provider.balances.sync', {});
+      setProviderBalances(result);
     } catch (syncError) {
-      setError(getErrorMessage(syncError));
+      setBalanceError(getErrorMessage(syncError));
     } finally {
       setSyncing(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    void handleSync();
+  }, [handleSync]);
 
   const userNameById = new Map(users.map((user) => [user.id, user.name || user.email] as const));
   const categories = [...new Set([
@@ -388,20 +393,17 @@ export function CatalogPage() {
             Módulos CPF.CNPJ e APIBrasil, grupos do Telegram, custos, margens individuais e movimentações. O preço sugerido aplica a margem bruta configurada e arredonda para centavos.
           </p>
         </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={syncing}
-            onClick={() => void handleSync()}
-            className="rounded-md border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-60"
-          >
-            {syncing ? 'Atualizando...' : 'Atualizar saldos CPF.CNPJ'}
-          </button>
-        </div>
       </div>
 
       {error && <p className="rounded-md bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</p>}
       {notice && <p className="rounded-md bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">{notice}</p>}
+
+      <ProviderBalancePanel
+        balances={providerBalances}
+        loading={syncing}
+        error={balanceError}
+        onRefresh={() => void handleSync()}
+      />
 
       {loading ? (
         <p className="text-sm text-slate-400">Carregando...</p>

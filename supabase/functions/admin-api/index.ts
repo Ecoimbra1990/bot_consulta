@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@^2.58.0';
 import { ensureBootstrapAdminProfile } from '../_shared/admin.ts';
 import { activateManualSubscription } from '../_shared/billing.ts';
 import { logAction } from '../_shared/audit.ts';
-import { syncApiCatalog } from '../_shared/catalog.ts';
+import { syncApiCatalog, syncProviderBalances } from '../_shared/catalog.ts';
 import { resolveDeletion } from '../_shared/dsr.ts';
 import { env, validateRuntime } from '../_shared/env.ts';
 import { availableModuleDefinitions, normalizeModuleInput } from '../_shared/modules.ts';
@@ -522,6 +522,22 @@ const handlers: Record<string, Handler> = {
       metadata: { modules: result.modules, skipped: result.skipped },
     });
     return { ok: true, ...result };
+  },
+  'provider.balances.sync': async (context) => {
+    const result = await syncProviderBalances(context.store);
+    await logAction(context.store, {
+      actorUserId: context.actorId,
+      action: 'admin.provider_balances.sync',
+      targetType: 'provider_balances',
+      targetId: 'main',
+      metadata: {
+        cpfcnpj_packages_updated: result.cpfcnpj.packagesUpdated,
+        cpfcnpj_package_count: result.cpfcnpj.packageCount,
+        cpfcnpj_available: result.cpfcnpj.credits !== null,
+        apibrasil_available: result.apibrasil.balanceCents !== null,
+      },
+    });
+    return result;
   },
   'settings.update': async (context) => {
     const values = await updateRuntimeSettings(context.store, context.payload);
