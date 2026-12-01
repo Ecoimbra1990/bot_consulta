@@ -40,12 +40,12 @@ describe('atualização de saldo de pacotes CPF.CNPJ API', () => {
     }
 
     const result = await syncProviderBalances(store);
-    const expectedCpfCredits = CPF_CNPJ_QUERY_DEFINITIONS
+    const expectedCpfBalanceCents = CPF_CNPJ_QUERY_DEFINITIONS
       .filter((definition) => definition.packageId !== 3)
-      .reduce((total, definition) => total + definition.packageId! * 2, 0);
+      .reduce((total, definition) => total + definition.packageId! * 2 * definition.defaultCostCents, 0);
 
     expect(result.cpfcnpj).toMatchObject({
-      credits: expectedCpfCredits,
+      balanceCents: expectedCpfBalanceCents,
       packagesUpdated: CPF_CNPJ_QUERY_DEFINITIONS.length - 1,
       packageCount: CPF_CNPJ_QUERY_DEFINITIONS.length,
     });

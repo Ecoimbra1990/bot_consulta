@@ -7,13 +7,14 @@ export interface CatalogSyncResult {
   modules: number;
   skipped: number;
   balances: Record<string, number>;
+  balanceCents: number;
   alerts: string[];
 }
 
 export interface ProviderBalancesResult {
   checkedAt: string;
   cpfcnpj: {
-    credits: number | null;
+    balanceCents: number | null;
     packagesUpdated: number;
     packageCount: number;
     error: string | null;
@@ -36,6 +37,7 @@ export async function syncApiCatalog(store: Store): Promise<CatalogSyncResult> {
   const balances: Record<string, number> = {};
   const alerts: string[] = [];
   let skipped = 0;
+  let balanceCents = 0;
 
   for (const definition of CPF_CNPJ_QUERY_DEFINITIONS) {
     if (!rows.has(definition.moduleKey)) {
@@ -46,6 +48,11 @@ export async function syncApiCatalog(store: Store): Promise<CatalogSyncResult> {
     try {
       const balance = await provider.packageBalance(definition.packageId!);
       balances[String(definition.packageId)] = balance;
+      const configuredCost = Number(rows.get(definition.moduleKey)?.cost_cents);
+      const costCents = Number.isSafeInteger(configuredCost) && configuredCost > 0
+        ? configuredCost
+        : definition.defaultCostCents;
+      balanceCents += balance * costCents;
       await store.update('api_modules', definition.moduleKey, {
         provider_balance: balance,
         updated_at: new Date().toISOString(),
@@ -60,6 +67,7 @@ export async function syncApiCatalog(store: Store): Promise<CatalogSyncResult> {
     modules: CPF_CNPJ_QUERY_DEFINITIONS.length - skipped,
     skipped,
     balances,
+    balanceCents,
     alerts,
   };
 }
@@ -72,15 +80,15 @@ export async function syncProviderBalances(store: Store): Promise<ProviderBalanc
   const checkedAt = new Date().toISOString();
   const cpfCnpj = cpfCnpjResult.status === 'fulfilled'
     ? {
-      credits: Object.keys(cpfCnpjResult.value.balances).length > 0
-        ? Object.values(cpfCnpjResult.value.balances).reduce((total, balance) => total + balance, 0)
+      balanceCents: Object.keys(cpfCnpjResult.value.balances).length > 0
+        ? cpfCnpjResult.value.balanceCents
         : null,
       packagesUpdated: Object.keys(cpfCnpjResult.value.balances).length,
       packageCount: CPF_CNPJ_QUERY_DEFINITIONS.length,
       error: cpfCnpjResult.value.alerts.length > 0 ? cpfCnpjResult.value.alerts.join('; ') : null,
     }
     : {
-      credits: null,
+      balanceCents: null,
       packagesUpdated: 0,
       packageCount: CPF_CNPJ_QUERY_DEFINITIONS.length,
       error: cpfCnpjResult.reason instanceof Error ? cpfCnpjResult.reason.message : String(cpfCnpjResult.reason),

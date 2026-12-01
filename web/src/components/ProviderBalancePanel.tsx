@@ -3,7 +3,7 @@ import { formatCurrency, formatDateTime } from '../lib/format';
 export interface ProviderBalancesSnapshot {
   checkedAt: string;
   cpfcnpj: {
-    credits: number | null;
+    balanceCents: number | null;
     packagesUpdated: number;
     packageCount: number;
     error: string | null;
@@ -21,12 +21,10 @@ interface ProviderBalancePanelProps {
   onRefresh: () => void;
 }
 
-const creditNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
-
 export function ProviderBalancePanel({ balances, loading, error, onRefresh }: ProviderBalancePanelProps) {
   const cpfPartial = Boolean(
     balances
-    && balances.cpfcnpj.credits !== null
+    && balances.cpfcnpj.balanceCents !== null
     && balances.cpfcnpj.packagesUpdated < balances.cpfcnpj.packageCount,
   );
 
@@ -54,23 +52,23 @@ export function ProviderBalancePanel({ balances, loading, error, onRefresh }: Pr
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-slate-100">CPF.CNPJ API</h3>
-              <p className="mt-1 text-xs text-slate-400">Créditos de consulta nos pacotes</p>
+              <p className="mt-1 text-xs text-slate-400">Valor equivalente dos créditos em pacotes</p>
             </div>
-            {balances?.cpfcnpj.credits !== null && balances && (
+              {balances?.cpfcnpj.balanceCents !== null && balances && (
               <span className={`shrink-0 text-[11px] font-semibold uppercase ${cpfPartial ? 'text-amber-300' : 'text-emerald-300'}`}>
                 {cpfPartial ? 'Parcial' : 'Atualizado'}
               </span>
             )}
           </div>
           <p className="mt-5 break-words text-3xl font-semibold tabular-nums text-white">
-            {balances?.cpfcnpj.credits === null || !balances
+            {balances?.cpfcnpj.balanceCents === null || !balances
               ? loading ? 'Consultando' : 'Indisponível'
-              : creditNumber.format(balances.cpfcnpj.credits)}
+              : formatCurrency(balances.cpfcnpj.balanceCents)}
           </p>
           <p className="mt-1 text-xs text-slate-400">
             {balances
-              ? `${balances.cpfcnpj.packagesUpdated}/${balances.cpfcnpj.packageCount} pacotes atualizados; soma dos créditos restantes.`
-              : 'Soma dos créditos restantes nos pacotes integrados.'}
+              ? `${balances.cpfcnpj.packagesUpdated}/${balances.cpfcnpj.packageCount} pacotes atualizados; quantidade restante × custo por consulta.`
+              : 'Quantidade restante em cada pacote × custo configurado por consulta.'}
           </p>
           {balances?.cpfcnpj.error && <p className="mt-3 break-words text-xs text-amber-300">{balances.cpfcnpj.error}</p>}
         </article>

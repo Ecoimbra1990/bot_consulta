@@ -533,7 +533,7 @@ const handlers: Record<string, Handler> = {
       metadata: {
         cpfcnpj_packages_updated: result.cpfcnpj.packagesUpdated,
         cpfcnpj_package_count: result.cpfcnpj.packageCount,
-        cpfcnpj_available: result.cpfcnpj.credits !== null,
+        cpfcnpj_available: result.cpfcnpj.balanceCents !== null,
         apibrasil_available: result.apibrasil.balanceCents !== null,
       },
     });
