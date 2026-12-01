@@ -1350,10 +1350,16 @@ bot.on('callback_query:data', async (ctx) => {
     if (data === 'query:cancel') {
       const pending = await readState(key);
       if (pending.state !== 'query_confirmation') {
-        await ctx.reply('Não há consulta aguardando cancelamento.');
+        await ctx.editMessageReplyMarkup().catch((error: unknown) => {
+          console.error('Falha ao remover teclado de cancelamento expirado', error);
+        });
+        await ctx.reply('Escolha uma consulta:', { reply_markup: await kbMain() });
         return;
       }
       await clearState(key);
+      await ctx.editMessageReplyMarkup().catch((error: unknown) => {
+        console.error('Falha ao remover teclado de confirmação cancelada', error);
+      });
       await ctx.reply('Consulta cancelada. Nenhum valor foi cobrado.', { reply_markup: await kbMain() });
       return;
     }
@@ -1370,7 +1376,10 @@ bot.on('callback_query:data', async (ctx) => {
       }
       const pending = await readState(key);
       if (pending.state !== 'query_confirmation') {
-        await ctx.reply('Não há consulta aguardando confirmação. Inicie novamente pelo menu.');
+        await ctx.editMessageReplyMarkup().catch((error: unknown) => {
+          console.error('Falha ao remover teclado de confirmação expirado', error);
+        });
+        await ctx.reply('Escolha uma consulta:', { reply_markup: await kbMain() });
         return;
       }
       const decrypted = await decryptText(String(pending.data.confirmation_encrypted ?? ''));
@@ -1381,6 +1390,9 @@ bot.on('callback_query:data', async (ctx) => {
         return;
       }
       await clearState(key);
+      await ctx.editMessageReplyMarkup().catch((error: unknown) => {
+        console.error('Falha ao remover teclado de confirmação utilizado', error);
+      });
       await ctx.answerCallbackQuery({ text: 'Preço confirmado. Iniciando consulta.' });
       callbackAnswered = true;
       await startConfirmedQuery(ctx, confirmation.input, confirmation.expectedPriceCents);
