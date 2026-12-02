@@ -30,6 +30,17 @@ describe('adapter APIBrasil', () => {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer apibrasil_test_token');
   });
 
+  it('interpreta ponto sem vírgula como separador decimal no saldo APIBrasil', async () => {
+    vi.stubEnv('APIBRASIL_TOKEN', 'apibrasil_test_token');
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({
+      error: false,
+      balance: '35.560',
+    })));
+    const { ApiBrasilAdapter } = await import('../supabase/functions/_shared/provider.ts');
+
+    await expect(new ApiBrasilAdapter().accountBalanceCents()).resolves.toBe(3_556);
+  });
+
   it('rejeita uma resposta de saldo inválida sem retornar zero como saldo real', async () => {
     vi.stubEnv('APIBRASIL_TOKEN', 'apibrasil_test_token');
     vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({

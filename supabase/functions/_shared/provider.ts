@@ -202,9 +202,7 @@ export class ApiBrasilAdapter implements QueryProvider {
       const text = String(rawBalance ?? '').trim().replace(/[^\d.,-]/g, '');
       const normalized = text.includes(',')
         ? text.replace(/\./g, '').replace(',', '.')
-        : /^-?\d{1,3}(?:\.\d{3})+$/.test(text)
-          ? text.replace(/\./g, '')
-          : text;
+        : text;
       balance = normalized ? Number(normalized) : Number.NaN;
     }
     const balanceCents = Math.round(balance * 100);
