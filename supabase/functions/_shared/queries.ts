@@ -179,12 +179,13 @@ async function callProvider(
   provider: QueryProvider,
   definition: NonNullable<ReturnType<typeof publicQueryFor>>,
   inputs: Row,
+  idempotencyKey: string,
 ): Promise<ProviderResult> {
   if (provider.name === 'cpfcnpj') {
     const primaryField = definition.inputFields[0];
     return provider.queryModule(definition, primaryField ? String(inputs[primaryField.key] ?? '') : '');
   }
-  return provider.queryModule(definition, inputs);
+  return provider.queryModule(definition, inputs, idempotencyKey);
 }
 
 function isRecord(value: unknown): value is Row {
@@ -467,7 +468,7 @@ export async function runQuery(store: Store, input: RunQueryInput): Promise<Row>
   let result: ProviderResult;
   try {
     const provider = input.provider ?? (publicQuery.provider === 'apibrasil' ? new ApiBrasilAdapter() : new CpfCnpjAdapter());
-    result = await callProvider(provider, publicQuery, canonicalInputs);
+    result = await callProvider(provider, publicQuery, canonicalInputs, query.id);
   } catch (error) {
     return refund(error instanceof Error ? error.message : 'Falha de comunicação com o provedor');
   }

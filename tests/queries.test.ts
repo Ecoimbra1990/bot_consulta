@@ -459,6 +459,13 @@ describe('execução de consultas', () => {
       1,
       expect.objectContaining({ moduleKey: 'trf-certidao' }),
       { documento: '52998224725', regiao: '1', tipo_certidao: 'cível' },
+      first.id,
+    );
+    expect(provider.queryModule).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ moduleKey: 'trf-certidao' }),
+      { documento: '52998224725', regiao: '2', tipo_certidao: 'cível' },
+      second.id,
     );
     expect(await balance(store, 'u1')).toBe(99_790);
   });

@@ -4,7 +4,7 @@ import type { ProviderResult, Row } from './types.ts';
 
 export interface QueryProvider {
   readonly name: string;
-  queryModule(definition: PublicQueryDefinition, inputs: Row | string): Promise<ProviderResult>;
+  queryModule(definition: PublicQueryDefinition, inputs: Row | string, idempotencyKey?: string): Promise<ProviderResult>;
   packageBalance?(packageId: number): Promise<number>;
 }
 
@@ -214,7 +214,11 @@ export class ApiBrasilAdapter implements QueryProvider {
     return balanceCents;
   }
 
-  async queryModule(definition: PublicQueryDefinition, inputs: Row | string): Promise<ProviderResult> {
+  async queryModule(
+    definition: PublicQueryDefinition,
+    inputs: Row | string,
+    idempotencyKey: string = crypto.randomUUID(),
+  ): Promise<ProviderResult> {
     if (!config.apiBrasil.token) {
       return this.unavailable('APIBRASIL_TOKEN não configurado');
     }
@@ -248,6 +252,7 @@ export class ApiBrasilAdapter implements QueryProvider {
           Accept: 'application/json',
           'Content-Type': 'application/json',
           Authorization: `Bearer ${config.apiBrasil.token}`,
+          'Idempotency-Key': idempotencyKey,
         },
         body: JSON.stringify(requestBody),
         signal: AbortSignal.timeout(60_000),

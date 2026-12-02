@@ -51,7 +51,7 @@ describe('adapter APIBrasil', () => {
     const { ApiBrasilAdapter } = await import('../supabase/functions/_shared/provider.ts');
     const definition = APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'multas-renainf')!;
 
-    const result = await new ApiBrasilAdapter().queryModule(definition, { placa: 'ABC1D23' });
+    const result = await new ApiBrasilAdapter().queryModule(definition, { placa: 'ABC1D23' }, 'query-123');
 
     expect(result).toMatchObject({
       provider: 'apibrasil',
@@ -66,6 +66,7 @@ describe('adapter APIBrasil', () => {
     expect(String(url)).toBe('https://gateway.apibrasil.io/api/v2/consulta/veiculos/credits');
     expect(init.method).toBe('POST');
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer apibrasil_test_token');
+    expect(new Headers(init.headers).get('Idempotency-Key')).toBe('query-123');
     expect(JSON.parse(String(init.body))).toEqual({ tipo: 'renainf', placa: 'ABC1D23' });
   });
 
