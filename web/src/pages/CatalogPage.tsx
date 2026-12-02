@@ -344,9 +344,13 @@ export function CatalogPage() {
       },
     },
     {
-      header: 'Saldo no provedor',
+      header: 'Consultas restantes',
       className: 'w-[10%]',
-      render: (module) => <span className="break-words">{module.provider_balance ?? '-'}</span>,
+      render: (module) => (
+        <span className="break-words">
+          {module.provider_balance === null ? '-' : module.provider_balance.toLocaleString('pt-BR')}
+        </span>
+      ),
     },
     {
       header: 'Telegram',
