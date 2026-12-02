@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isValidCnpj, isValidCpf, isValidPhone, isValidPlate, isValidRenavam, normalizePhone, normalizePlate, onlyDigits } from '../supabase/functions/_shared/validators.ts';
+import { isValidCnpj, isValidCpf, isValidNis, isValidPhone, isValidPlate, isValidRenavam, normalizePhone, normalizePlate, onlyDigits } from '../supabase/functions/_shared/validators.ts';
 
 describe('validators', () => {
   it('valida CPF', () => {
@@ -11,6 +11,12 @@ describe('validators', () => {
   it('valida CNPJ', () => {
     expect(isValidCnpj('11.444.777/0001-61')).toBe(true);
     expect(isValidCnpj('00000000000000')).toBe(false);
+  });
+
+  it('valida o dígito verificador do NIS', () => {
+    expect(isValidNis('12345678919')).toBe(true);
+    expect(isValidNis('12345678910')).toBe(false);
+    expect(isValidNis('00000000000')).toBe(false);
   });
 
   it('normaliza telefone e valida DDD', () => {

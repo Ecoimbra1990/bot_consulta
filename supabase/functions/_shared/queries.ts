@@ -119,7 +119,7 @@ export function validateQueryInputField(field: QueryInputField, value: unknown):
       return normalized;
     }
     case 'nis':
-      if (digits.length !== 11) throw new Error('NIS inválido. Informe os 11 dígitos.');
+      if (!validators.isValidNis(digits)) throw new Error('NIS inválido. Confira os 11 dígitos e o dígito verificador.');
       return digits;
     case 'uf': {
       const normalized = raw.toLocaleUpperCase('pt-BR');
@@ -157,6 +157,30 @@ export function validateQueryInputField(field: QueryInputField, value: unknown):
         throw new Error(`Informe ${field.label.toLocaleLowerCase('pt-BR')} (até 120 caracteres).`);
       }
       return raw;
+    case 'choice': {
+      const normalize = (value: string) => value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+        .toLocaleLowerCase('pt-BR')
+        .replace(/\s+/g, ' ');
+      const choice = field.options?.find((option) =>
+        normalize(option.label) === normalize(raw) || normalize(option.value) === normalize(raw));
+      if (!choice) {
+        const options = field.options?.map((option) => option.label).join(', ') ?? '';
+        throw new Error(`Tipo de certidão inválido. Escolha uma opção: ${options}.`);
+      }
+      return choice.value;
+    }
+    case 'municipality': {
+      const normalized = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const match = /^(.+)-([A-Za-z]{2})$/.exec(normalized);
+      const city = match?.[1]?.trim().replace(/\s+/g, ' ');
+      if (!match || !city || !/^[A-Za-z][A-Za-z .'-]*$/.test(city)) {
+        throw new Error('Informe o município no formato Cidade-UF, por exemplo Sao Paulo-SP.');
+      }
+      return `${city}-${match[2].toUpperCase()}`;
+    }
   }
 }
 

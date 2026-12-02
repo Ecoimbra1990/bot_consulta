@@ -32,6 +32,21 @@ export function isValidCnpj(value: unknown): boolean {
   );
 }
 
+export function isValidNis(value: unknown): boolean {
+  const nis = onlyDigits(value);
+  if (nis.length !== 11 || /^(\d)\1{10}$/.test(nis)) {
+    return false;
+  }
+  const weights = [3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  const sum = [...nis.slice(0, 10)].reduce(
+    (total, digit, index) => total + Number(digit) * weights[index]!,
+    0,
+  );
+  const remainder = sum % 11;
+  const checkDigit = remainder < 2 ? 0 : 11 - remainder;
+  return checkDigit === Number(nis[10]);
+}
+
 export function normalizeCnpj(value: unknown): string {
   return String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }

@@ -442,7 +442,7 @@ describe('execução de consultas', () => {
       keyType: 'cpf_cnpj',
       keyValue: '52998224725',
       moduleKey: 'trf-certidao',
-      inputs: { documento: '52998224725', regiao: '1', tipo_certidao: 'cível' },
+      inputs: { documento: '52998224725', regiao: '1', tipo_certidao: 'CÍVEL' },
       provider,
     };
 
@@ -458,16 +458,109 @@ describe('execução de consultas', () => {
     expect(provider.queryModule).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ moduleKey: 'trf-certidao' }),
-      { documento: '52998224725', regiao: '1', tipo_certidao: 'cível' },
+      { documento: '52998224725', regiao: '1', tipo_certidao: 'civel' },
       first.id,
     );
     expect(provider.queryModule).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ moduleKey: 'trf-certidao' }),
-      { documento: '52998224725', regiao: '2', tipo_certidao: 'cível' },
+      { documento: '52998224725', regiao: '2', tipo_certidao: 'civel' },
       second.id,
     );
     expect(await balance(store, 'u1')).toBe(99_790);
+  });
+
+  it('normaliza certidão TJ e município antes de chamar o provedor', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    const provider = fakeApiBrasilProvider();
+
+    await runQuery(store, {
+      userId: 'u1',
+      entity: 'DOCUMENTO',
+      keyType: 'cpf_cnpj',
+      keyValue: '52998224725',
+      moduleKey: 'tj-certidao',
+      inputs: { documento: '52998224725', uf: 'SP', tipo_certidao: 'FAMÍLIA' },
+      provider,
+    });
+
+    expect(provider.queryModule).toHaveBeenCalledWith(
+      expect.objectContaining({ moduleKey: 'tj-certidao' }),
+      { documento: '52998224725', uf: 'SP', tipo_certidao: 'familia' },
+      expect.any(String),
+    );
+
+    const municipalityStore = new MemoryStore();
+    await seedUser(municipalityStore, 'u1');
+    const municipalityProvider = fakeApiBrasilProvider();
+    await runQuery(municipalityStore, {
+      userId: 'u1',
+      entity: 'DOCUMENTO',
+      keyType: 'cpf_cnpj',
+      keyValue: '52998224725',
+      moduleKey: 'cnd-municipal',
+      inputs: { documento: '52998224725', municipio: 'São Paulo-sp' },
+      provider: municipalityProvider,
+    });
+    expect(municipalityProvider.queryModule).toHaveBeenCalledWith(
+      expect.objectContaining({ moduleKey: 'cnd-municipal' }),
+      { documento: '52998224725', municipio: 'Sao Paulo-SP' },
+      expect.any(String),
+    );
+  });
+
+  it('rejeita tipo de certidão inválido antes de reservar saldo', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    const provider = fakeApiBrasilProvider();
+
+    await expect(runQuery(store, {
+      userId: 'u1',
+      entity: 'DOCUMENTO',
+      keyType: 'cpf_cnpj',
+      keyValue: '52998224725',
+      moduleKey: 'trf-certidao',
+      inputs: { documento: '52998224725', regiao: '1', tipo_certidao: 'qualquer' },
+      provider,
+    })).rejects.toThrow('Tipo de certidão inválido');
+    expect(provider.queryModule).not.toHaveBeenCalled();
+    expect(await balance(store, 'u1')).toBe(100_000);
+  });
+
+  it('rejeita NIS com dígito verificador inválido antes de reservar saldo', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    const provider = fakeApiBrasilProvider();
+
+    await expect(runQuery(store, {
+      userId: 'u1',
+      entity: 'NIS',
+      keyType: 'nis',
+      keyValue: '12345678910',
+      moduleKey: 'bolsa-familia-nis',
+      provider,
+    })).rejects.toThrow('dígito verificador');
+    expect(provider.queryModule).not.toHaveBeenCalled();
+    expect(await balance(store, 'u1')).toBe(100_000);
+  });
+
+  it('rejeita município fora do formato Cidade-UF antes de reservar saldo', async () => {
+    const store = new MemoryStore();
+    await seedUser(store, 'u1');
+    const provider = fakeApiBrasilProvider();
+
+    await expect(runQuery(store, {
+      userId: 'u1',
+      entity: 'DOCUMENTO',
+      keyType: 'cpf_cnpj',
+      keyValue: '52998224725',
+      moduleKey: 'cnd-municipal',
+      inputs: { documento: '52998224725', municipio: 'São Paulo' },
+      provider,
+    })).rejects.toThrow('Cidade-UF');
+    expect(provider.queryModule).not.toHaveBeenCalled();
+    expect(await balance(store, 'u1')).toBe(100_000);
   });
 
   it('rejeita região TRF fora do intervalo antes de chamar ou cobrar APIBrasil', async () => {

@@ -94,8 +94,14 @@ function modulePrompt(module: ActiveModule, fieldIndex = 0): string {
   }
   const optional = field.optional ? ' (opcional; envie - para pular)' : '';
   const dateHint = field.type === 'date' ? '\nUse o formato DD/MM/AAAA.' : '';
+  const choiceHint = field.type === 'choice'
+    ? `\nOpções: ${field.options?.map((option) => option.label).join(', ')}.`
+    : '';
+  const municipalityHint = field.type === 'municipality'
+    ? '\nFormato: Cidade-UF (ex.: Sao Paulo-SP). A consulta depende da cobertura do município pela APIBrasil.'
+    : '';
   const step = module.inputFields.length > 1 ? ` (${fieldIndex + 1}/${module.inputFields.length})` : '';
-  return `${module.label}\nInforme ${field.label}${step}${optional}.${dateHint}`;
+  return `${module.label}\nInforme ${field.label}${step}${optional}.${dateHint}${choiceHint}${municipalityHint}`;
 }
 
 function kbCancelModule(): InlineKeyboard {
