@@ -9,7 +9,7 @@ import { resolvePrice } from '../supabase/functions/_shared/pricing.ts';
 import { MemoryStore } from './helpers/memory-store.ts';
 
 describe('módulos CPF.CNPJ API', () => {
-  it('publica somente os onze pacotes autorizados com os respectivos IDs', () => {
+  it('publica somente os dez pacotes autorizados com os respectivos IDs', () => {
     expect(CPF_CNPJ_QUERY_DEFINITIONS.map(({ moduleKey, packageId }) => [moduleKey, packageId])).toEqual([
       ['cpf-lookalike', 21],
       ['cpf-f', 3],
@@ -18,7 +18,6 @@ describe('módulos CPF.CNPJ API', () => {
       ['cpf-cns', 24],
       ['cpf-cnh', 29],
       ['cnpj-c', 10],
-      ['bin-nacional-completa', 503],
       ['leilao-plus', 513],
       ['protestos-cartorio-nacional', 303],
       ['credito-completo-pf-cadastro-positivo', 315],
@@ -31,17 +30,16 @@ describe('módulos CPF.CNPJ API', () => {
       'CPF - Cartão Nacional de Saúde (CNS)',
       'CPF - Carteira de Habilitação (CNH)',
       'CNPJ - Consulta cadastral',
-      'Veículo - Dados completos pela placa',
       'Veículo - Histórico de leilão',
       'CPF/CNPJ - Protestos em cartório',
       'CPF - Crédito e Cadastro Positivo',
     ]);
   });
 
-  it('define os 21 módulos APIBrasil, agrupados e com schemas de entrada', () => {
-    expect(APIBRASIL_QUERY_DEFINITIONS).toHaveLength(21);
+  it('define os 22 módulos APIBrasil, agrupados e com schemas de entrada', () => {
+    expect(APIBRASIL_QUERY_DEFINITIONS).toHaveLength(22);
     expect(APIBRASIL_QUERY_DEFINITIONS.map(({ apiType }) => apiType)).toEqual([
-      'dados-busca-telefone', 'renainf', 'restricoes-veiculares', 'documento-crlv-ba',
+      'dados-busca-telefone', 'nacional', 'renainf', 'restricoes-veiculares', 'documento-crlv-ba',
       'cadin-estadual', 'trf-certidao', 'trt-consulta', 'antecedentes-criminais-pf',
       'tse-crimes-eleitorais', 'tse-quitacao-eleitoral', 'tj-certidao',
       'certidao-negativa-de-debitos', 'certidao-negativa-de-debitos-pj',
@@ -49,6 +47,8 @@ describe('módulos CPF.CNPJ API', () => {
       'ccd-pf', 'ccd-pj', 'bolsa-familia-nis', 'bpc',
     ]);
     expect(APIBRASIL_QUERY_DEFINITIONS.every((definition) => definition.defaultMarginPercent === 25)).toBe(true);
+    expect(APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'veiculo-base-nacional'))
+      .toMatchObject({ defaultCostCents: 180, endpoint: '/consulta/veiculos/credits', apiType: 'nacional', group: 'Veículos' });
     expect(APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'documento-crlv-ba'))
       .toMatchObject({ defaultCostCents: 3000, endpoint: '/consulta/veiculos/credits', group: 'Veículos' });
     expect(APIBRASIL_QUERY_DEFINITIONS.find((item) => item.moduleKey === 'tse-crimes-eleitorais')?.inputFields.map((field) => field.key))
@@ -102,7 +102,7 @@ describe('módulos CPF.CNPJ API', () => {
 
     expect(modules).toHaveLength(31);
     expect(modules.filter((module) => module.source === 'cpfcnpj' && module.entity === 'PF').map((module) => module.packageId)).toEqual([21, 3, 14, 22, 29, 315]);
-    expect(modules.filter((module) => module.source === 'cpfcnpj' && module.entity === 'VEICULO').map((module) => module.packageId)).toEqual([503, 513]);
+    expect(modules.filter((module) => module.source === 'cpfcnpj' && module.entity === 'VEICULO').map((module) => module.packageId)).toEqual([513]);
     expect(modules.some((module) => module.moduleKey === 'cpf-cns')).toBe(false);
   });
 
@@ -119,7 +119,7 @@ describe('módulos CPF.CNPJ API', () => {
     await expect(resolvePrice(store, 'PF', 'cpf', 'full', 'cnpj-c')).rejects.toThrow('Consulta não disponível');
   });
 
-  it('aplica custos e margens individualizados para os onze módulos atuais', async () => {
+  it('aplica custos e margens individualizados para os dez módulos atuais', async () => {
     const store = new MemoryStore();
     const expected = [
       ['cpf-f', 135, 40, 225],
@@ -129,7 +129,6 @@ describe('módulos CPF.CNPJ API', () => {
       ['cpf-lookalike', 27, 61.43, 70],
       ['cnpj-c', 36, 60, 90],
       ['cpf-cnh', 50, 58.33, 120],
-      ['bin-nacional-completa', 290, 40.82, 490],
       ['protestos-cartorio-nacional', 450, 40, 750],
       ['credito-completo-pf-cadastro-positivo', 1390, 30.15, 1990],
       ['leilao-plus', 2390, 27.36, 3290],
@@ -159,7 +158,7 @@ describe('módulos CPF.CNPJ API', () => {
 
   it('oferece as opções estáticas quando ainda não há linhas configuradas', async () => {
     const modules = await activeModules(new MemoryStore());
-    expect(modules.filter((module) => module.source === 'cpfcnpj').map((module) => module.packageId)).toEqual([21, 3, 14, 22, 24, 29, 10, 303, 315, 503, 513]);
-    expect(modules.filter((module) => module.source === 'apibrasil')).toHaveLength(21);
+    expect(modules.filter((module) => module.source === 'cpfcnpj').map((module) => module.packageId)).toEqual([21, 3, 14, 22, 24, 29, 10, 303, 315, 513]);
+    expect(modules.filter((module) => module.source === 'apibrasil')).toHaveLength(22);
   });
 });

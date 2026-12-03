@@ -96,7 +96,6 @@ export const CPF_CNPJ_QUERY_DEFINITIONS: PublicQueryDefinition[] = [
   cpfcnpj({ moduleKey: 'cpf-cns', label: 'CPF - Cartão Nacional de Saúde (CNS)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 24, menuOrder: 40, cost: 24, margin: 60 }),
   cpfcnpj({ moduleKey: 'cpf-cnh', label: 'CPF - Carteira de Habilitação (CNH)', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 29, menuOrder: 50, cost: 50, margin: 58.33 }),
   cpfcnpj({ moduleKey: 'cnpj-c', label: 'CNPJ - Consulta cadastral', entity: 'EMPRESA', keyType: 'cnpj', mode: 'full', packageId: 10, menuOrder: 60, cost: 36, margin: 60 }),
-  cpfcnpj({ moduleKey: 'bin-nacional-completa', label: 'Veículo - Dados completos pela placa', entity: 'VEICULO', keyType: 'placa', mode: 'full', packageId: 503, menuOrder: 70, cost: 290, margin: 40.82 }),
   cpfcnpj({ moduleKey: 'leilao-plus', label: 'Veículo - Histórico de leilão', entity: 'VEICULO', keyType: 'placa', mode: 'full', packageId: 513, menuOrder: 80, cost: 2390, margin: 27.36 }),
   cpfcnpj({ moduleKey: 'protestos-cartorio-nacional', label: 'CPF/CNPJ - Protestos em cartório', entity: 'DOCUMENTO', keyType: 'cpf_cnpj', mode: 'full', packageId: 303, menuOrder: 90, cost: 450, margin: 40 }),
   cpfcnpj({ moduleKey: 'credito-completo-pf-cadastro-positivo', label: 'CPF - Crédito e Cadastro Positivo', entity: 'PF', keyType: 'cpf', mode: 'full', packageId: 315, menuOrder: 100, cost: 1390, margin: 30.15 }),
@@ -104,6 +103,7 @@ export const CPF_CNPJ_QUERY_DEFINITIONS: PublicQueryDefinition[] = [
 
 export const APIBRASIL_QUERY_DEFINITIONS: PublicQueryDefinition[] = [
   apiBrasil({ moduleKey: 'dados-busca-telefone', label: 'Telefone - Busca cadastral', entity: 'TELEFONE', keyType: 'telefone', mode: 'full', endpoint: '/consulta/dados-busca-telefone/credits', apiType: 'dados-busca-telefone', group: 'CPF, CNPJ e telefone', groupOrder: 10, menuOrder: 110, inputFields: [{ key: 'telefone', label: 'Telefone com DDD', type: 'phone' }], cost: 440 }),
+  apiBrasil({ moduleKey: 'veiculo-base-nacional', label: 'Veículo - Base Nacional', entity: 'VEICULO', keyType: 'placa', mode: 'full', endpoint: '/consulta/veiculos/credits', apiType: 'nacional', group: 'Veículos', groupOrder: 20, menuOrder: 115, inputFields: [plate()], cost: 180 }),
   apiBrasil({ moduleKey: 'multas-renainf', label: 'Veículo - Multas RENAINF', entity: 'VEICULO', keyType: 'placa', mode: 'full', endpoint: '/consulta/veiculos/credits', apiType: 'renainf', group: 'Veículos', groupOrder: 20, menuOrder: 120, inputFields: [plate()], cost: 345 }),
   apiBrasil({ moduleKey: 'restricoes-veiculares', label: 'Veículo - Restrições veiculares', entity: 'VEICULO', keyType: 'placa', mode: 'full', endpoint: '/consulta/veiculos/credits', apiType: 'restricoes-veiculares', group: 'Veículos', groupOrder: 20, menuOrder: 130, inputFields: [plate()], cost: 429 }),
   apiBrasil({ moduleKey: 'documento-crlv-ba', label: 'Veículo - CRLV da Bahia em PDF', entity: 'VEICULO', keyType: 'placa', mode: 'full', endpoint: '/consulta/veiculos/credits', apiType: 'documento-crlv-ba', group: 'Veículos', groupOrder: 20, menuOrder: 140, inputFields: [plate(), renavam(), cpf()], cost: 3000 }),
@@ -150,7 +150,7 @@ const PUBLIC_MODULES = new Map(PUBLIC_QUERY_DEFINITIONS.map((definition) => [def
 const DEFAULT_MODULE_KEYS: Record<string, string> = {
   'PF:cpf': 'cpf-lookalike',
   'EMPRESA:cnpj': 'cnpj-c',
-  'VEICULO:placa': 'bin-nacional-completa',
+  'VEICULO:placa': 'veiculo-base-nacional',
   'DOCUMENTO:cpf_cnpj': 'protestos-cartorio-nacional',
   'TELEFONE:telefone': 'dados-busca-telefone',
 };

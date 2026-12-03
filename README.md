@@ -82,9 +82,9 @@ Os módulos são organizados em grupos no Telegram e podem ser ativados, removid
 
 - CPF: consulta básica Lookalike (#21), endereço completo CPF F (#3), H — relacionamentos (#14), Programas Sociais (#22), CNS (#24), CNH (#29) e Crédito Completo PF + Cadastro Positivo (#315).
 - CNPJ: C (#10).
-- Placa: Bin Nacional Completa (#503) e Leilão Plus (#513).
+- Placa: Base Nacional (APIBrasil) e Leilão Plus (#513).
 - CPF ou CNPJ: Protestos em Cartório Nacional (#303).
-- APIBrasil: busca cadastral por telefone; multas RENAINF, restrições e CRLV BA; CADIN Estadual; certidões TRF, TRT, Polícia Federal, TSE, TJ, estaduais, CNJ, STM, municipais, MPF e certidões conjuntas PF/PJ; parcelas do Bolsa Família por NIS e BPC.
+- APIBrasil: busca cadastral por telefone; base nacional (veículo e proprietário pela placa); multas RENAINF, restrições e CRLV BA; CADIN Estadual; certidões TRF, TRT, Polícia Federal, TSE, TJ, estaduais, CNJ, STM, municipais, MPF e certidões conjuntas PF/PJ; parcelas do Bolsa Família por NIS e BPC.
 
 O adapter CPF.CNPJ usa `GET https://api.cpfcnpj.com.br/{token}/{pacote}/{documento}`; o token no caminho da URL deve permanecer secreto e está vinculado ao IP de saída do servidor. Configure `CPF_CNPJ_API_TOKEN` e permita o IP de saída no painel do provedor. CNPJ alfanumérico é enviado em maiúsculas e sem pontuação. Resultados de pacotes síncronos são extraídos dos campos de resposta fora do envelope; nos pacotes assíncronos, o resultado é extraído do campo `data`. Respostas antigas no cache são renormalizadas a partir do retorno bruto criptografado, sem uma nova chamada cobrada ao provedor.
 

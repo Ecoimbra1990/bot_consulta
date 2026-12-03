@@ -89,7 +89,7 @@ describe('adapter CPF.CNPJ API', () => {
     },
   );
 
-  it.each([303, 315, 503, 513])(
+  it.each([303, 315, 513])(
     'extrai o campo data do pacote assíncrono %d sem incluir o envelope',
     async (packageId) => {
       vi.stubEnv('CPF_CNPJ_API_TOKEN', 'test-token');
@@ -124,7 +124,7 @@ describe('adapter CPF.CNPJ API', () => {
     vi.useFakeTimers();
     const { CpfCnpjAdapter } = await import('../supabase/functions/_shared/provider.ts');
     const task = new CpfCnpjAdapter().queryModule(
-      PUBLIC_QUERY_DEFINITIONS.find((item) => item.packageId === 503)!,
+      PUBLIC_QUERY_DEFINITIONS.find((item) => item.packageId === 513)!,
       'ABC1D23',
     );
 
@@ -135,8 +135,8 @@ describe('adapter CPF.CNPJ API', () => {
     expect(result.normalized.data).toEqual({ placa: 'ABC1D23', marca: 'Fiat' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      'https://api.cpfcnpj.com.br/test-token/503/ABC1D23',
-      'https://api.cpfcnpj.com.br/test-token/503/ABC1D23',
+      'https://api.cpfcnpj.com.br/test-token/513/ABC1D23',
+      'https://api.cpfcnpj.com.br/test-token/513/ABC1D23',
     ]);
   });
 

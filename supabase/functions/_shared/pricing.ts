@@ -26,7 +26,6 @@ const MODULE_FALLBACK_PRICES: Record<string, number> = {
   'cpf-cns': 60,
   'cpf-cnh': 120,
   'cnpj-c': 90,
-  'bin-nacional-completa': 490,
   'leilao-plus': 3290,
   'protestos-cartorio-nacional': 750,
   'credito-completo-pf-cadastro-positivo': 1990,
